@@ -1,6 +1,6 @@
 === Aisleza — 3D Virtual Store for WooCommerce ===
 Contributors: codesolz, m.tuhin
-Tags: virtual store, virtual showroom, 3d store, 3d ecommerce, woocommerce
+Tags: virtual store, 3d, virtual reality, vr, ecommerce
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
