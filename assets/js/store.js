@@ -1247,6 +1247,22 @@
 					return !! openDialog || mount.classList.contains( 'is-fitting' );
 				},
 				onProduct: showProduct,
+				// In a VR headset (world vr.js) the page's dialogs can't be seen: simple products go
+				// straight into the trolley; anything with options, and checkout, open after leaving VR.
+				vr: false === cfg.vr ? false : {
+					canAdd: vrCanAdd,
+					add: vrAdd,
+					count: function () {
+						return S.cart && S.cart.items ? S.cart.items.reduce( function ( n, item ) {
+							return n + ( item.quantity || 0 );
+						}, 0 ) : 0;
+					},
+					checkout: function () {
+						track( 'checkout' );
+						window.location.href = cfg.checkoutUrl;
+					},
+					openOutside: showProduct
+				},
 				onPlace: onWorldPlace,
 				onNothingAhead: function () {
 					announce( t.nothingAhead );
@@ -2527,6 +2543,26 @@
 	}
 
 	/* --- Add to trolley ------------------------------------------------ */
+
+	/** In VR: whether a product can go straight into the trolley (simple, nothing to choose, in stock). */
+	function vrCanAdd( id ) {
+		var p = S.products[ id ];
+		return !! ( p && p.type === 'simple' && ! p.has_options && false !== p.is_purchasable && p.is_in_stock );
+	}
+
+	/** In VR: put one of a simple product (or its minimum) into the trolley. */
+	function vrAdd( id ) {
+		var p = S.products[ id ];
+		if ( ! vrCanAdd( id ) ) {
+			return Promise.reject( new Error( 'not_addable' ) );
+		}
+		var qty = Math.max( 1, p.add_to_cart && p.add_to_cart.minimum || 1 );
+		return cart.add( { id: p.id, quantity: qty }, p.id ).then( function () {
+			track( 'add', { id: p.id, quantity: qty, name: plain( p.name ), vr: true } );
+			announce( fmt( t.added, qty, plain( p.name ) ) );
+			notifyOthers();
+		} );
+	}
 
 	function addToTrolley() {
 		var product = P.product;

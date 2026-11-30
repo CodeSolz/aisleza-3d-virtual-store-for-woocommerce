@@ -5,7 +5,7 @@ Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
 Requires Plugins: woocommerce
-Stable tag: 1.1.4
+Stable tag: 1.1.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -44,12 +44,13 @@ Customers open a product straight from the shelf to see its images, price, star 
 
 WooCommerce keeps managing your prices, stock, taxes, discounts and checkout. Aisleza adds a new way to browse, not a new way to sell.
 
-### Explore on desktop, tablet or phone
+### Explore on desktop, tablet, phone or VR headset
 
 * **Keyboard:** move with W, A, S, D or the arrow keys. Hold Shift to move faster and press Enter to open the product in front of you.
 * **Mouse:** drag to look around, click a product to view it, or click the floor to walk to a spot.
 * **Touch devices:** move through the store with an on-screen joystick.
 * **Store navigation:** use the aisle buttons or the store map to go straight to an aisle.
+* **VR headsets:** on Meta Quest, Apple Vision Pro and Android XR headsets, customers choose "Enter VR" and walk the store in virtual reality, in the headset's own browser with no app to install. They point at the floor to move, point at a product to see its name and price, and add simple products to the trolley without leaving VR. Checkout, and products with options to choose, open on the normal page.
 
 ### Alternative ways to browse
 
@@ -138,6 +139,10 @@ Simple and variable products can be added straight to the trolley. WooCommerce s
 
 Yes. The mobile experience includes an on-screen joystick and a lighter 3D view. Customers can switch to the shelf wall or list view if they prefer.
 
+= Does it work in a VR headset? =
+
+Yes. In the browser of a Meta Quest, Apple Vision Pro or Android XR headset, the store shows an "Enter VR" button. Customers move by pointing at the floor or with the left stick, turn with the right stick, and select products to add them to the trolley. The button only appears where the browser supports VR, so nothing changes for other visitors.
+
 = Does Aisleza store personal data or set cookies? =
 
 The free plugin does not collect personal data or set its own cookies. It uses browser session storage to remember display preferences and navigation state, such as the last aisle and trolley position, which is cleared when the tab closes. The cart uses WooCommerce's own session.
@@ -172,6 +177,10 @@ Aisleza removes its settings. The page you created for the virtual store stays i
 6. Admin settings for the store page, aisles and display options.
 
 == Changelog ==
+
+= 1.1.5 =
+* Added VR headset support: on Meta Quest, Apple Vision Pro and Android XR headsets, customers choose "Enter VR" and walk the store in virtual reality, in the headset's browser with no app. Point at the floor to move (or use the left stick), turn with the right stick, point at a product for its name and price and add simple products to the trolley. Checkout and products with options open on the normal page.
+* Added VR hooks for add-ons: their own panels and menu entries in VR (see the integration contract).
 
 = 1.1.4 =
 * Fixed: search results in the 3D store had no way back into the store (only the Regular shop link). They now show "Back to the store", also when nothing is found, and going back clears the search.
@@ -209,6 +218,9 @@ Aisleza removes its settings. The page you created for the virtual store stays i
 * Includes shelf wall and list views, plus an optional WearGraph virtual try-on integration.
 
 == Upgrade Notice ==
+
+= 1.1.5 =
+Customers with a VR headset (Meta Quest, Apple Vision Pro, Android XR) can now walk your store in virtual reality.
 
 = 1.1.4 =
 Search results in the 3D store now have a "Back to the store" button.

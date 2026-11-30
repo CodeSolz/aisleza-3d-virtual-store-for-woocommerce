@@ -227,6 +227,31 @@ final class Strings {
 			'aisleProductsIn'      => __( 'Products in %s', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			'noAisleProducts'      => __( 'Walk into an aisle to list its products here.', 'aisleza-3d-virtual-store-for-woocommerce' ),
 
+			/* VR headsets (Meta Quest, Apple Vision Pro, Android XR) */
+			'enterVr'              => __( 'Enter VR', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrAdd'                => __( 'Add to trolley', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrAdding'             => __( 'Adding…', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrAdded'              => __( 'Added to your trolley', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrKeepShopping'       => __( 'Keep shopping', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrCheckout'           => __( 'Checkout', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrExit'               => __( 'Exit VR', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrClose'              => __( 'Close', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrChoose'             => __( 'Choose options', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrChooseNote'         => __( 'Choosing options takes you out of VR.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrOut'                => __( 'Out of stock', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrEmpty'              => __( 'Your trolley is empty.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			/* translators: %d: number of items in the trolley */
+			'vrTrolley'            => __( 'Items in your trolley: %d', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrNotAdded'           => __( 'This could not be added. Try again, or check your trolley after VR.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrStart'              => __( 'Start shopping', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrHelpTitle'          => __( 'Welcome to the store', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'vrHelp'               => array(
+				__( 'Point at the floor and pull the trigger (or pinch) to go there.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+				__( 'Left stick: walk. Right stick: turn.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+				__( 'Point at a product to see it, select it to add it.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+				__( 'Select empty space or the checkout for the menu.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			),
+
 			/* Checkout counter */
 			'checkoutLamp'         => __( 'Checkout', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			'counterEmpty'         => __( 'Nothing to pay for yet. Your trolley is empty.', 'aisleza-3d-virtual-store-for-woocommerce' ),

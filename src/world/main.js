@@ -41,6 +41,7 @@ import { resolveSkin } from './skin.js';
 import { Shelves } from './shelves.js';
 import { plaqueCanvas, toTexture } from './textures.js';
 import { brandTrolley, buildTrolley, fillTrolley } from './trolley.js';
+import { Vr } from './vr.js';
 
 const EYE = 1.6;
 const WALK = 2.4;
@@ -154,6 +155,7 @@ class World {
 		this.buildScene();
 		this.bind();
 		this.resize();
+		this.vr = new Vr( this ); // "Enter VR" where the browser offers a headset (vr.js).
 		const start = this.L.start;
 		this.body.position.set( start.x, 0, -start.d );
 		this.body.rotation.y = start.yaw;
@@ -500,6 +502,12 @@ class World {
 		const r = this.canvas.getBoundingClientRect();
 		this.pointer.set( ( ( clientX - r.left ) / r.width ) * 2 - 1, -( ( clientY - r.top ) / r.height ) * 2 + 1 );
 		this.ray.setFromCamera( this.pointer, this.camera );
+		const hits = this.ray.intersectObjects( this.pickTargets(), false );
+		return hits[ 0 ] || null;
+	}
+
+	/** Everything a click or a VR pointer can choose: the floor, products, counters, add-on objects. */
+	pickTargets() {
 		const targets = [ this.floor ];
 		targets.push.apply( targets, this.shelves.pickables() );
 		targets.push.apply( targets, this.clickables );
@@ -509,8 +517,7 @@ class World {
 				targets.push.apply( targets, x.meshes );
 			}
 		} );
-		const hits = this.ray.intersectObjects( targets, false );
-		return hits[ 0 ] || null;
+		return targets;
 	}
 
 	clickAt( x, y ) {
@@ -845,7 +852,8 @@ class World {
 
 	walkTo( x, z, yaw ) {
 		const pts = this.route( x, z );
-		if ( this.o.reducedMotion() ) {
+		// In a VR headset a guided walk jumps there instead: being moved smoothly makes people unwell.
+		if ( this.o.reducedMotion() || ( this.vr && this.vr.active ) ) {
 			this.body.position.set( x, 0, z );
 			if ( null !== yaw ) {
 				this.body.rotation.y = yaw;
@@ -1444,6 +1452,9 @@ class World {
 
 	request() {
 		this.dirty = true;
+		if ( this.vr && this.vr.active ) {
+			return; // The headset draws every frame (vr.js).
+		}
 		if ( ! this.raf && ! this.destroyed ) {
 			this.last = performance.now();
 			this.raf = requestAnimationFrame( ( t ) => this.frame( t ) );
@@ -1452,7 +1463,7 @@ class World {
 
 	frame( now ) {
 		this.raf = 0;
-		if ( this.destroyed || document.hidden ) {
+		if ( this.destroyed || document.hidden || ( this.vr && this.vr.active ) ) {
 			return;
 		}
 		const dt = Math.min( 0.05, ( now - this.last ) / 1000 );
@@ -1460,17 +1471,10 @@ class World {
 		let active = this.update( dt );
 		this.savePose( false ); // Remembered for a refresh (only when it changed; at most twice a second).
 		this.adaptQuality( now, active );
-		this.tickers.slice().forEach( ( fn ) => {
-			try {
-				if ( fn( dt, now ) ) {
-					active = true; // The add-on is animating: keep drawing.
-					this.dirty = true;
-				}
-			} catch ( error ) {
-				this.tickers = this.tickers.filter( ( f ) => f !== fn );
-				console.warn( 'Aisleza: an add-on animation failed and was stopped.', error ); // eslint-disable-line no-console
-			}
-		} );
+		if ( this.runTickers( dt, now ) ) {
+			active = true; // An add-on is animating: keep drawing.
+			this.dirty = true;
+		}
 		// While the view moves under a still mouse, look again at what is under it (now and then).
 		if ( active && this.mouseAt && ! this.hoverAt && ( ! this.repickAt || now - this.repickAt > 120 ) ) {
 			this.repickAt = now;
@@ -1549,7 +1553,61 @@ class World {
 		}
 	}
 
+	/** Run the add-ons' frame functions (addTicker); returns whether any is animating. */
+	runTickers( dt, now ) {
+		let any = false;
+		this.tickers.slice().forEach( ( fn ) => {
+			try {
+				if ( fn( dt, now ) ) {
+					any = true;
+				}
+			} catch ( error ) {
+				this.tickers = this.tickers.filter( ( f ) => f !== fn );
+				console.warn( 'Aisleza: an add-on animation failed and was stopped.', error ); // eslint-disable-line no-console
+			}
+		} );
+		return any;
+	}
+
 	/* ---------------------------------------------------------- Public API */
+
+	/** Whether the shopper is in a VR headset now (vr.js). */
+	inVr() {
+		return !! ( this.vr && this.vr.active );
+	}
+
+	/**
+	 * Call fn( active ) whenever the shopper enters or leaves VR. In a headset the page's HTML (dialogs,
+	 * add-on HTML from addHtml) can't be seen. Returns a function that stops it.
+	 */
+	onVr( fn ) {
+		if ( typeof fn !== 'function' || ! this.vr ) {
+			return () => {};
+		}
+		this.vr.listeners.push( fn );
+		return () => {
+			this.vr.listeners = this.vr.listeners.filter( ( f ) => f !== fn );
+		};
+	}
+
+	/** An add-on's entry in the VR menu: { label, onChoose }. Returns a function that removes it. */
+	addVrMenuItem( item ) {
+		return this.vr ? this.vr.addMenuItem( item ) : () => {};
+	}
+
+	/**
+	 * Show an add-on's panel in front of the shopper while in VR (the page's HTML can't be seen in a
+	 * headset): { title, lines, buttons: [ { label, primary, onChoose } ], perRow, image }. Returns
+	 * { update( spec ), close() }, or null outside VR. See vr.js addonPanel().
+	 */
+	vrPanel( spec ) {
+		return this.vr ? this.vr.addonPanel( spec ) : null;
+	}
+
+	/** Start VR from a click (an add-on's own button). Resolves to whether it started. */
+	enterVr() {
+		return this.vr ? this.vr.enter() : Promise.resolve( false );
+	}
 
 	setCart( items ) {
 		if ( fillTrolley( this.trolley, items, this.o.accent, this.o.packLabels, () => this.request() ) ) {
@@ -1905,6 +1963,9 @@ class World {
 		window.removeEventListener( 'pagehide', this.onPageHide );
 		this.destroyed = true;
 		cancelAnimationFrame( this.raf );
+		if ( this.vr ) {
+			this.vr.destroy();
+		}
 		this.destroyers.splice( 0 ).forEach( ( fn ) => {
 			try {
 				fn();

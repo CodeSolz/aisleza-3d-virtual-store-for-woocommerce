@@ -2177,6 +2177,45 @@ body.aisleza-fullwindow {
 	font-weight: 600;
 }
 
+/* "Enter VR": only shown in a browser that offers a VR headset (src/world/vr.js). Bottom left: the
+   other corners hold the map, the tool rail and add-ons' buttons (the shopping assistant). */
+.aisleza .aisleza-world__vr {
+	position: absolute;
+	bottom: 16px;
+	inset-inline-start: 16px;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 0 18px;
+	border: 0;
+	border-radius: 999px;
+	background: var(--aisleza-ink);
+	color: #fff;
+	font-weight: 600;
+	box-shadow: 0 10px 24px -12px rgba(27, 36, 64, .7);
+	cursor: pointer;
+}
+
+/* Above the touch joystick where there is one. */
+.aisleza .aisleza-world__stick ~ .aisleza-world__vr {
+	bottom: 150px;
+}
+
+.aisleza .aisleza-world__vr[hidden] {
+	display: none;
+}
+
+.aisleza .aisleza-world__vr:focus-visible {
+	outline: 3px solid var(--aisleza-accent);
+	outline-offset: 2px;
+}
+
+.aisleza-world__vr-icon {
+	width: 22px;
+	height: 22px;
+}
+
 .aisleza-world__map {
 	position: absolute;
 	top: 12px;
