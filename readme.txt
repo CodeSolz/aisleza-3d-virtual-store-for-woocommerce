@@ -15,11 +15,13 @@ A 3D virtual store and virtual showroom for WooCommerce: customers walk aisles o
 
 **Give customers a new way to explore your online store.**
 
-Aisleza is a free 3D virtual store plugin for WooCommerce. It turns your catalog into a walk-through 3D shop, an online showroom customers explore right in the browser, with no app, headset or VR equipment needed. It brings 3D ecommerce and virtual shopping to the store you already run. Your categories become aisles, your product images appear on shelves, and customers browse, choose product options and add items to their trolley as they walk around.
+Aisleza is a free 3D virtual store plugin for WooCommerce. It turns your catalog into a walk-through 3D shop, an online showroom customers explore right in the browser, with no app or special equipment needed. Customers with a VR headset can even walk it in virtual reality. It brings 3D ecommerce and virtual shopping to the store you already run. Your categories become aisles, your product images appear on shelves, and customers browse, choose product options and add items to their trolley as they walk around.
 
 The trolley is connected to your existing WooCommerce cart. When customers are ready to buy, they continue to your regular checkout, with the payment and shipping options you already offer.
 
 You do not need 3D models or a new catalog. Choose the categories you want to show, arrange your aisles and publish the virtual store on its own page. Your regular shop stays available alongside it.
+
+https://www.youtube.com/watch?v=vxa6I8rKLiU
 
 [Explore the live demo](https://aisleza.com/demo/)
 
@@ -44,11 +46,20 @@ Customers open a product straight from the shelf to see its images, price, star 
 
 WooCommerce keeps managing your prices, stock, taxes, discounts and checkout. Aisleza adds a new way to browse, not a new way to sell.
 
+### Help customers find products and come back
+
+* **"Show me where it is":** search inside the store, then let the store walk the customer to the product's shelf.
+* **Shelf stickers:** "New" on products added in the last 30 days and "Only N left" from WooCommerce's own low-stock count.
+* **Saved products:** a heart in the product window saves products for later on the customer's device, with no account needed. "Share my list" gives a link that opens the list in the store.
+* **Product and aisle links:** links that open the 3D store at a product or an aisle, and "Share this product" through the phone's share sheet or a copied link.
+* **"See it in the 3D store":** an optional button on your product pages that walks the customer to that product in the store.
+
 ### Explore on desktop, tablet, phone or VR headset
 
 * **Keyboard:** move with W, A, S, D or the arrow keys. Hold Shift to move faster and press Enter to open the product in front of you.
 * **Mouse:** drag to look around, click a product to view it, or click the floor to walk to a spot.
 * **Touch devices:** move through the store with an on-screen joystick.
+* **Lite mode:** older phones and slow computers automatically get a lighter 3D store, with no setting needed.
 * **Store navigation:** use the aisle buttons or the store map to go straight to an aisle.
 * **VR headsets:** on Meta Quest, Apple Vision Pro and Android XR headsets, customers choose "Enter VR" and walk the store in virtual reality, in the headset's own browser with no app to install. They point at the floor to move, point at a product to see its name and price, and add simple products to the trolley without leaving VR. Checkout, and products with options to choose, open on the normal page.
 
@@ -75,7 +86,7 @@ WearGraph is optional. Aisleza works on its own, and try-on buttons stay hidden 
 The free plugin is the complete 3D store described above. [Aisleza Pro](https://aisleza.com/pricing/) is a separate, optional add-on with more design, merchandising and reporting features. Some features depend on the plan.
 
 * **More store interiors:** Noir, Fresh Market, Studio, Blush, Greenhouse, Library, Loft and Playroom, plus new ones as they are released.
-* **Ava, the AI shopping assistant:** helps customers find products and walks them to the right shelf. Business and Agency plans add AI conversations with your own Claude or OpenAI API key.
+* **Ava, the AI shopping assistant:** helps customers find products and walks them to the right shelf, in VR headsets too, where customers can ask her out loud. Business and Agency plans add AI conversations with your own Claude or OpenAI API key.
 * **Branding:** your logo on the storefront and trolley, with your own sign colours and fonts.
 * **Camera options:** classic, over-the-trolley or free-walking views.
 * **Product displays:** an entrance promotion table, aisle-end displays and automatic aisles for new arrivals, sale items and bestsellers.
@@ -137,7 +148,7 @@ Simple and variable products can be added straight to the trolley. WooCommerce s
 
 = Can customers use it on a phone? =
 
-Yes. The mobile experience includes an on-screen joystick and a lighter 3D view. Customers can switch to the shelf wall or list view if they prefer.
+Yes. The mobile experience includes an on-screen joystick, and older phones automatically get a lighter 3D store. Customers can switch to the shelf wall or list view if they prefer.
 
 = Does it work in a VR headset? =
 
@@ -145,7 +156,7 @@ Yes. In the browser of a Meta Quest, Apple Vision Pro or Android XR headset, the
 
 = Does Aisleza store personal data or set cookies? =
 
-The free plugin does not collect personal data or set its own cookies. It uses browser session storage to remember display preferences and navigation state, such as the last aisle and trolley position, which is cleared when the tab closes. The cart uses WooCommerce's own session.
+The free plugin does not collect personal data or set its own cookies. It uses browser session storage to remember display preferences and navigation state, such as the last aisle and trolley position, which is cleared when the tab closes. Two choices stay on the customer's device in local storage until they clear it: their saved products (product IDs only) and whether the lighter lite mode is used. No personal data is kept in either. The cart uses WooCommerce's own session.
 
 Optional add-ons and integrations may process additional data. Review their documentation and settings when you enable them.
 
