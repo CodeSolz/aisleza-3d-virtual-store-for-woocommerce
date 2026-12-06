@@ -5,7 +5,7 @@ Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
 Requires Plugins: woocommerce
-Stable tag: 1.1.6
+Stable tag: 1.1.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -191,6 +191,9 @@ Aisleza removes its settings. The page you created for the virtual store stays i
 
 == Changelog ==
 
+= 1.1.7 =
+* Improved People shopping now with add-ons that draw a shopper themselves: a friend shopping together with the customer (Aisleza Pro's Shop together) is no longer also shown as a faint figure. New hook for add-ons: world.hidePerson() (see the integration contract).
+
 = 1.1.6 =
 * Added Compare in 3D: customers press "Compare" in a product window on up to three products, and "Compare (3)" over the store shows them side by side on a table in 3D, with price, rating, availability, attributes and description compared below, the lowest price marked and "Add to trolley" for each. In VR headsets too.
 * Added People shopping now: customers see how many other people are in the store ("3 other shoppers here now") and faint figures where they walk. Real visitors only; each browser tab sends your own site a random number and its place, forgotten two minutes after it leaves. Switch it off under Store view, "Other shoppers".
@@ -238,6 +241,9 @@ Aisleza removes its settings. The page you created for the virtual store stays i
 * Includes shelf wall and list views, plus an optional WearGraph virtual try-on integration.
 
 == Upgrade Notice ==
+
+= 1.1.7 =
+A friend shopping together with a customer is no longer shown twice in the store.
 
 = 1.1.6 =
 Compare up to three products side by side in 3D, and see how many other people are shopping in the store right now.

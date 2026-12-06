@@ -33,6 +33,8 @@ export class People {
 		this.head = new SphereGeometry( 0.15, 14, 10 );
 		this.accent = accent || '#1b2440';
 		this.stop = null;
+		this.hidden = new Set(); // Aliases not drawn (a Shop together friend, drawn by the add-on itself).
+		this.last = [];
 	}
 
 	/** One figure (its own materials, so each fades on its own). */
@@ -60,8 +62,9 @@ export class People {
 	 */
 	set( people ) {
 		const seen = new Set();
-		( Array.isArray( people ) ? people : [] ).slice( 0, PEOPLE_MAX ).forEach( ( p ) => {
-			if ( ! p || typeof p.id !== 'string' || ! Number.isFinite( p.x ) || ! Number.isFinite( p.z ) ) {
+		this.last = Array.isArray( people ) ? people : [];
+		this.last.slice( 0, PEOPLE_MAX ).forEach( ( p ) => {
+			if ( ! p || typeof p.id !== 'string' || ! Number.isFinite( p.x ) || ! Number.isFinite( p.z ) || this.hidden.has( p.id ) ) {
 				return;
 			}
 			seen.add( p.id );
@@ -140,6 +143,16 @@ export class People {
 			this.stop = null;
 		}
 		return busy;
+	}
+
+	/** Don't draw the figure with this alias (or draw it again: on false); applies at once. */
+	hide( alias, on ) {
+		if ( on === false ) {
+			this.hidden.delete( alias );
+		} else {
+			this.hidden.add( alias );
+		}
+		this.set( this.last );
 	}
 
 	/** How many figures stand in the store (for tests). */

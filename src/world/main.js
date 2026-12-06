@@ -1918,6 +1918,30 @@ class World {
 		this.people.set( list );
 	}
 
+	/**
+	 * Don't draw another shopper's faint figure: an add-on that draws that shopper itself (Shop together's friend)
+	 * passes the other browser tab's people id (16 hex, as store.js posts it; sessionStorage aisleza:pid there).
+	 * The figure's id is the alias the shop gives it for this tab (the first 8 hex of sha256( other + own )).
+	 * hidePerson( id, false ) draws it again.
+	 */
+	hidePerson( tabId, hide ) {
+		let own = '';
+		try {
+			own = sessionStorage.getItem( 'aisleza:pid' ) || '';
+		} catch ( e ) {}
+		if ( ! /^[a-f0-9]{16}$/.test( String( tabId ) ) || ! /^[a-f0-9]{16}$/.test( own ) || ! window.crypto || ! window.crypto.subtle ) {
+			return Promise.resolve( false );
+		}
+		return window.crypto.subtle.digest( 'SHA-256', new TextEncoder().encode( tabId + own ) ).then( ( d ) => {
+			const alias = Array.from( new Uint8Array( d ).slice( 0, 4 ), ( b ) => b.toString( 16 ).padStart( 2, '0' ) ).join( '' );
+			if ( ! this.people ) {
+				this.people = new People( this, this.o.accent );
+			}
+			this.people.hide( alias, hide !== false );
+			return true;
+		} );
+	}
+
 	/** How many other shoppers' figures stand in the store. */
 	peopleCount() {
 		return this.people ? this.people.count() : 0;
