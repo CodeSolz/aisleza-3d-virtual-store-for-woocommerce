@@ -192,6 +192,44 @@
 		}
 	};
 
+	/*
+	 * Compare: up to COMPARE_MAX products, in the order chosen, kept for this visit (sessionStorage).
+	 * They stand side by side on a table in the compare window, with their details below.
+	 */
+	var COMPARE_MAX = 3;
+	var comparing = {
+		key: 'aisleza:compare',
+		read: function () {
+			try {
+				return productRefs( JSON.parse( window.sessionStorage.getItem( this.key ) ) ).slice( 0, COMPARE_MAX );
+			} catch ( e ) {
+				return [];
+			}
+		},
+		write: function ( list ) {
+			try {
+				window.sessionStorage.setItem( this.key, JSON.stringify( list ) );
+			} catch ( e ) {}
+		},
+		has: function ( id ) {
+			return this.read().indexOf( id ) >= 0;
+		},
+		/** Add or remove one product; returns whether it is in now, or null when the list is full. */
+		toggle: function ( id ) {
+			var list = this.read();
+			var at = list.indexOf( id );
+			if ( at >= 0 ) {
+				list.splice( at, 1 );
+			} else if ( list.length < COMPARE_MAX ) {
+				list.push( id );
+			} else {
+				return null;
+			}
+			this.write( list );
+			return at < 0;
+		}
+	};
+
 	function getJSON( url, signal ) {
 		return window.fetch( url, { credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: signal } ).then( function ( res ) {
 			return res.json().catch( function () {
@@ -461,8 +499,10 @@
 		ui.product = makeDialog( 'product', 'aisleza-product-title' );
 		ui.trolley = makeDialog( 'trolley', 'aisleza-trolley-title' );
 		ui.map = makeDialog( 'map', 'aisleza-map-title' );
+		ui.compare = makeDialog( 'compare', 'aisleza-compare-title' );
+		ui.compare.onClose = endCompareStage;
 
-		[ ui.entrance, ui.store, ui.product.node, ui.trolley.node, ui.map.node, ui.status, ui.alert ].forEach( function ( n ) {
+		[ ui.entrance, ui.store, ui.product.node, ui.trolley.node, ui.map.node, ui.compare.node, ui.status, ui.alert ].forEach( function ( n ) {
 			mount.appendChild( n );
 		} );
 	}
@@ -642,6 +682,19 @@
 			openTrolley( ui.sceneTrolley );
 		} }, [ trolleyArt(), el( 'span', { className: 'aisleza-trolley__count', 'aria-hidden': 'true', text: '0' } ) ] );
 		scene.appendChild( ui.sceneTrolley );
+		ui.compareBar = el( 'div', { className: 'aisleza-comparebar', hidden: true }, [
+			ui.compareOpen = el( 'button', { type: 'button', className: 'aisleza-comparebar__open', 'aria-haspopup': 'dialog', onclick: function () {
+				openCompare( ui.compareOpen );
+			} }, [ el( 'span', { className: 'aisleza-compare-icon', 'aria-hidden': 'true' } ), el( 'span', { className: 'aisleza-comparebar__text' } ) ] ),
+			el( 'button', { type: 'button', className: 'aisleza-comparebar__clear', 'aria-label': t.compareClear || 'Clear the comparison', title: t.compareClear || 'Clear the comparison', onclick: clearCompare }, [ '×' ] )
+		] );
+		scene.appendChild( ui.compareBar );
+		renderCompareBar();
+		ui.people = el( 'div', { className: 'aisleza-people', hidden: true }, [
+			el( 'span', { className: 'aisleza-people__dot', 'aria-hidden': 'true' } ),
+			el( 'span', { className: 'aisleza-people__text' } )
+		] );
+		scene.appendChild( ui.people );
 		ui.scene = scene;
 		ui.store.appendChild( scene );
 
@@ -1096,15 +1149,33 @@
 			return;
 		}
 		S.worldLoading = true;
-		var script = document.createElement( 'script' );
-		script.src = cfg.worldJs;
-		script.async = true;
-		script.onload = startWorld;
-		script.onerror = function () {
-			S.worldLoading = false; // The 2.5D shelves stay in place.
-			followLink();
+		var go = function () {
+			if ( go.done ) {
+				return;
+			}
+			go.done = true;
+			var script = document.createElement( 'script' );
+			script.src = cfg.worldJs;
+			script.async = true;
+			script.onload = startWorld;
+			script.onerror = function () {
+				S.worldLoading = false; // The 2.5D shelves stay in place.
+				followLink();
+			};
+			document.body.appendChild( script );
 		};
-		document.body.appendChild( script );
+		/*
+		 * Platforms that load add-on scripts after this one (the other shop platforms' runtimes) set
+		 * window.aislezaAddonsReady, a promise: the world waits for it (at most 8 seconds), so an add-on's
+		 * fixtures are registered before the store is built, even when a reload walks straight in.
+		 */
+		var hold = window.aislezaAddonsReady;
+		if ( hold && typeof hold.then === 'function' ) {
+			hold.then( go, go );
+			setTimeout( go, 8000 );
+		} else {
+			go();
+		}
 	}
 
 	function packLabels() {
@@ -1142,11 +1213,12 @@
 
 	/**
 	 * What a section shows: its category, or for an add-on's query aisle (aisleza_query_aisles)
-	 * its query. Only the keys a query aisle may set are copied.
+	 * its query (include: the products it lists, such as one seller's). Only the keys a query aisle
+	 * may set are copied.
 	 */
 	function sectionQuery( section, base, category ) {
 		if ( section && section.query ) {
-			[ 'orderby', 'order', 'on_sale', 'featured', 'after', 'before' ].forEach( function ( k ) {
+			[ 'orderby', 'order', 'on_sale', 'featured', 'after', 'before', 'include' ].forEach( function ( k ) {
 				if ( typeof section.query[ k ] === 'string' ) {
 					base[ k ] = section.query[ k ];
 				}
@@ -1252,6 +1324,19 @@
 				vr: false === cfg.vr ? false : {
 					canAdd: vrCanAdd,
 					add: vrAdd,
+					compare: false === cfg.compare ? null : {
+						max: COMPARE_MAX,
+						has: function ( id ) {
+							return comparing.has( id );
+						},
+						toggle: function ( id ) {
+							var now = toggleCompare( id );
+							return null === now ? null : now;
+						},
+						label: function ( on ) {
+							return on ? t.compareOn || 'Comparing' : t.compareAdd || 'Compare';
+						}
+					},
 					count: function () {
 						return S.cart && S.cart.items ? S.cart.items.reduce( function ( n, item ) {
 							return n + ( item.quantity || 0 );
@@ -1281,6 +1366,9 @@
 		mount.classList.add( 'is-3d' );
 		if ( S.cart ) {
 			S.world.setCart( S.cart.items );
+		}
+		if ( false !== cfg.compare && false !== cfg.vr && typeof S.world.addVrMenuItem === 'function' ) {
+			S.world.addVrMenuItem( { label: t.compareTitle || 'Compare products', onChoose: compareInVr } );
 		}
 		window.AislezaStore = { world: S.world }; // For automated checks and debugging only.
 		if ( ! S.list && ! openDialog ) {
@@ -2002,6 +2090,355 @@
 	}
 
 	/* ------------------------------------------------------------------ */
+	/* Compare                                                              */
+	/* ------------------------------------------------------------------ */
+
+	var C = { stage: null, token: 0 };
+
+	/** The pill over the store: "Compare (2)", shown while anything is chosen. */
+	function renderCompareBar() {
+		if ( ! ui.compareBar ) {
+			return;
+		}
+		var n = comparing.read().length;
+		ui.compareBar.hidden = ! n || false === cfg.compare;
+		ui.compareBar.querySelector( '.aisleza-comparebar__text' ).textContent = fmt( t.compareCount || 'Compare (%d)', n );
+	}
+
+	/** The product window's button: pressed while this product is in the comparison. */
+	function renderCompareBtn() {
+		if ( ! P.compareBtn || ! P.product ) {
+			return;
+		}
+		var on = comparing.has( P.product.id );
+		P.compareBtn.setAttribute( 'aria-pressed', on ? 'true' : 'false' );
+		P.compareBtn.classList.toggle( 'is-on', on );
+		P.compareBtn.querySelector( '.aisleza-pd__compare-text' ).textContent = on ? t.compareOn || 'Comparing' : t.compareAdd || 'Compare';
+	}
+
+	/** Add a product to the comparison or take it out. Returns whether it is in now (null: the list is full). */
+	function toggleCompare( id ) {
+		var now = comparing.toggle( id );
+		if ( null === now ) {
+			var full = fmt( t.compareFull || 'You can compare up to %d products. Take one out to add another.', COMPARE_MAX );
+			announce( full, true );
+			if ( openDialog === ui.product && P.msgEl ) {
+				P.msgEl.textContent = full;
+			}
+			return null;
+		}
+		track( now ? 'compare' : 'uncompare', { id: id } );
+		var n = comparing.read().length;
+		announce( now ? ( n > 1 ? fmt( t.compareAdded || 'Added to the comparison (%d of %d).', n, COMPARE_MAX ) : t.compareFirst || 'Added to the comparison. Choose another product to compare it with.' ) : t.compareRemoved || 'Taken out of the comparison.' );
+		renderCompareBtn();
+		renderCompareBar();
+		if ( openDialog === ui.compare ) {
+			renderCompare();
+		}
+		return now;
+	}
+
+	function clearCompare() {
+		comparing.write( [] );
+		renderCompareBar();
+		renderCompareBtn();
+		announce( t.compareCleared || 'The comparison is empty.' );
+		if ( openDialog === ui.compare ) {
+			closeDialog();
+		} else if ( ui.scene && S.world && ! S.list ) {
+			S.world.focus();
+		}
+	}
+
+	/** The compared products that are loaded, in the order chosen. */
+	function comparedProducts() {
+		return comparing.read().map( function ( id ) {
+			return S.products[ id ];
+		} ).filter( Boolean );
+	}
+
+	function openCompare( trigger ) {
+		track( 'compare_open', { count: comparing.read().length } );
+		renderCompare();
+		showDialog( ui.compare, trigger, ui.compare.body.querySelector( '#aisleza-compare-title' ) );
+		// After a refresh the products may not be loaded yet: fetch them, then draw again.
+		var missing = comparing.read().filter( function ( id ) {
+			return ! S.products[ id ];
+		} );
+		if ( missing.length ) {
+			fetchShelf( { include: missing.join( ',' ), per_page: missing.length, page: 1 } ).then( function () {
+				if ( openDialog === ui.compare ) {
+					renderCompare();
+				}
+			} ).catch( function () {} );
+		}
+	}
+
+	function endCompareStage() {
+		C.token++;
+		if ( C.stage ) {
+			C.stage.destroy();
+			C.stage = null;
+		}
+	}
+
+	/** The price in the shop's smallest unit, for "lowest price" (a range counts from its lowest). */
+	function priceValue( product ) {
+		var p = product.prices || {};
+		var v = p.price_range && p.price_range.min_amount ? p.price_range.min_amount : p.price;
+		v = parseInt( v, 10 );
+		return isNaN( v ) ? null : v;
+	}
+
+	function ratingValue( product ) {
+		var avg = parseFloat( product.average_rating ) || 0;
+		return false === cfg.ratings || ( parseInt( product.review_count, 10 ) || 0 ) <= 0 ? 0 : Math.min( 5, avg );
+	}
+
+	/** The product's attributes that shoppers see (colour, size, material…): { name: 'Red, Blue' }. */
+	function attributesOf( product ) {
+		var out = {};
+		( product.attributes || [] ).forEach( function ( a ) {
+			var name = plain( a && a.name );
+			var terms = ( a && a.terms || [] ).map( function ( term ) {
+				return plain( term && term.name );
+			} ).filter( Boolean );
+			if ( name && terms.length && ! out[ name ] ) {
+				out[ name ] = terms.slice( 0, 8 ).join( ', ' );
+			}
+		} );
+		return out;
+	}
+
+	function stockText( product ) {
+		if ( ! product.is_in_stock ) {
+			return { text: t.outOfStock, tone: 'bad' };
+		}
+		var left = stockLeft( product );
+		return left ? { text: fmt( t.onlyLeft || 'Only %d left', left ), tone: 'low' } : { text: t.inStock || 'In stock', tone: 'ok' };
+	}
+
+	/** Which product wins a row (the lowest price, the best rating): its id, or null when there's no clear one. */
+	function winner( products, value, lowest ) {
+		var best = null;
+		var tie = false;
+		products.forEach( function ( p ) {
+			var v = value( p );
+			if ( null === v || ( ! lowest && v <= 0 ) ) {
+				return;
+			}
+			if ( null === best || ( lowest ? v < best.v : v > best.v ) ) {
+				best = { id: p.id, v: v };
+				tie = false;
+			} else if ( v === best.v ) {
+				tie = true;
+			}
+		} );
+		return best && ! tie && products.length > 1 ? best.id : null;
+	}
+
+	function renderCompare() {
+		var body = ui.compare.body;
+		var products = comparedProducts();
+		var waiting = comparing.read().length - products.length;
+		body.textContent = '';
+		body.appendChild( el( 'h2', { id: 'aisleza-compare-title', className: 'aisleza-compare__title', tabindex: '-1', text: t.compareTitle || 'Compare products' } ) );
+		if ( ! products.length ) {
+			endCompareStage();
+			body.appendChild( el( 'p', { className: 'aisleza-compare__note', text: waiting ? t.loading : t.compareEmpty || 'Nothing to compare yet. Press Compare in a product window to add it here.' } ) );
+			return;
+		}
+		if ( products.length < 2 ) {
+			body.appendChild( el( 'p', { className: 'aisleza-compare__note', text: t.compareMore || 'Add another product to compare: press Compare in its product window.' } ) );
+		}
+
+		// The table in 3D (once the 3D store's code is on the page and the device draws 3D).
+		var items = products.map( function ( p ) {
+			var img = p.images && p.images[ 0 ];
+			return { info: describe( p ), image: img ? img.thumbnail || img.src : '' };
+		} );
+		var World = window.AislezaWorld;
+		if ( World && typeof World.compareStage === 'function' && false !== cfg.compare3d ) {
+			if ( C.stage && C.canvas ) {
+				C.stage.update( items );
+			} else {
+				C.canvas = el( 'canvas', { className: 'aisleza-compare__stage', tabindex: '0', role: 'img' } );
+				C.stage = null;
+			}
+			C.canvas.setAttribute( 'aria-label', t.compareStage || 'The products side by side on a table. Drag or use the arrow keys to turn it.' );
+			body.appendChild( C.canvas );
+			if ( ! C.stage ) {
+				var my = ++C.token;
+				// Drawn once the window is on screen (the canvas needs its size).
+				window.requestAnimationFrame( function () {
+					if ( my !== C.token || openDialog !== ui.compare || ! C.canvas.isConnected ) {
+						return;
+					}
+					try {
+						C.stage = World.compareStage( C.canvas, items, { accent: cfg.accent, skin: cfg.skin || null, reducedMotion: reduced } );
+					} catch ( e ) {
+						C.stage = null;
+					}
+					if ( ! C.stage ) {
+						C.canvas.remove();
+					}
+				} );
+			}
+		}
+
+		var cheapest = winner( products, priceValue, true );
+		var topRated = winner( products, function ( p ) {
+			return ratingValue( p ) || null;
+		}, false );
+		var wrap = el( 'div', { className: 'aisleza-compare__wrap' } );
+		var table = el( 'table', { className: 'aisleza-compare__table aisleza-compare__table--' + products.length } );
+		table.appendChild( el( 'caption', { className: 'aisleza-sr', text: t.compareTitle || 'Compare products' } ) );
+		var head = el( 'tr', null, [ el( 'td', { className: 'aisleza-compare__corner' } ) ] );
+		products.forEach( function ( p ) {
+			var img = p.images && p.images[ 0 ];
+			head.appendChild( el( 'th', { scope: 'col' }, [ el( 'div', { className: 'aisleza-compare__product' }, [
+				img ? el( 'img', { className: 'aisleza-compare__thumb', src: img.thumbnail || img.src, alt: '', loading: 'lazy' } ) : null,
+				el( 'button', { type: 'button', className: 'aisleza-compare__name', onclick: function () {
+					openProduct( p.id, ui.compareOpen );
+				}, text: plain( p.name ) } ),
+				el( 'button', { type: 'button', className: 'aisleza-compare__remove', 'aria-label': fmt( t.compareRemove || 'Take %s out of the comparison', plain( p.name ) ), onclick: function () {
+					toggleCompare( p.id );
+					var next = ui.compare.body.querySelector( '.aisleza-compare__remove, .aisleza-compare__title' );
+					if ( next ) {
+						next.focus( { preventScroll: true } );
+					}
+				}, text: t.compareTakeOut || 'Remove' } )
+			] ) ] ) );
+		} );
+		table.appendChild( el( 'thead', null, [ head ] ) );
+
+		var rows = el( 'tbody' );
+		var row = function ( label, cell ) {
+			var tr = el( 'tr', null, [ el( 'th', { scope: 'row', text: label } ) ] );
+			products.forEach( function ( p ) {
+				var c = cell( p );
+				tr.appendChild( el( 'td', null, c ? [ c ] : [ el( 'span', { className: 'aisleza-compare__none', text: '–' } ) ] ) );
+			} );
+			rows.appendChild( tr );
+		};
+		row( t.comparePrice || 'Price', function ( p ) {
+			var price = Core.priceParts( p.prices );
+			if ( ! price.text ) {
+				return null;
+			}
+			return el( 'span', { className: 'aisleza-compare__price' }, [
+				el( 'strong', { text: price.text } ),
+				price.regular ? el( 'del', { text: price.regular } ) : null,
+				p.id === cheapest ? el( 'span', { className: 'aisleza-compare__best', text: t.compareLowest || 'Lowest price' } ) : null
+			] );
+		} );
+		if ( products.some( function ( p ) {
+			return ratingValue( p ) > 0;
+		} ) ) {
+			row( t.compareRating || 'Rating', function ( p ) {
+				var r = ratingRow( p );
+				if ( ! r ) {
+					return null;
+				}
+				if ( p.id === topRated ) {
+					r.appendChild( el( 'span', { className: 'aisleza-compare__best', text: t.compareTopRated || 'Best rated' } ) );
+				}
+				return r;
+			} );
+		}
+		row( t.compareStock || 'Availability', function ( p ) {
+			var st = stockText( p );
+			return el( 'span', { className: 'aisleza-compare__stock is-' + st.tone, text: st.text } );
+		} );
+		var attrs = products.map( attributesOf );
+		var names = [];
+		attrs.forEach( function ( a ) {
+			Object.keys( a ).forEach( function ( n ) {
+				if ( names.indexOf( n ) < 0 && names.length < 8 ) {
+					names.push( n );
+				}
+			} );
+		} );
+		names.forEach( function ( name ) {
+			row( name, function ( p ) {
+				var v = attrs[ products.indexOf( p ) ][ name ];
+				return v ? document.createTextNode( v ) : null;
+			} );
+		} );
+		if ( products.some( function ( p ) {
+			return plain( p.short_description );
+		} ) ) {
+			row( t.compareAbout || 'About', function ( p ) {
+				var d = plain( p.short_description );
+				return d ? el( 'span', { className: 'aisleza-compare__about', text: d.length > 220 ? d.slice( 0, 217 ).replace( /\s+\S*$/, '' ) + '…' : d } ) : null;
+			} );
+		}
+		var acts = el( 'tr', { className: 'aisleza-compare__actions' }, [ el( 'td' ) ] );
+		products.forEach( function ( p ) {
+			var cell = el( 'td' );
+			if ( vrCanAdd( p.id ) ) {
+				var btn = el( 'button', { type: 'button', className: 'aisleza-btn aisleza-btn--primary', text: t.addToTrolley } );
+				btn.addEventListener( 'click', function () {
+					if ( btn.disabled ) {
+						return;
+					}
+					btn.disabled = true;
+					btn.textContent = t.adding;
+					vrAdd( p.id ).then( function () {
+						btn.textContent = t.compareInTrolley || 'In your trolley';
+						btn.classList.add( 'is-done' );
+					}, function () {
+						btn.disabled = false;
+						btn.textContent = t.addToTrolley;
+						announce( t.notAdded, true );
+					} );
+				} );
+				cell.appendChild( btn );
+			} else {
+				cell.appendChild( el( 'button', { type: 'button', className: 'aisleza-btn', onclick: function () {
+					openProduct( p.id, ui.compareOpen );
+				}, text: p.is_in_stock ? t.vrChoose || 'Choose options' : t.viewProduct } ) );
+			}
+			acts.appendChild( cell );
+		} );
+		rows.appendChild( acts );
+		table.appendChild( rows );
+		wrap.appendChild( table );
+		body.appendChild( wrap );
+	}
+
+	/** In a VR headset (the page can't be seen): the compared products on a panel. */
+	function compareInVr() {
+		var panel = null;
+		var spec = function () {
+			var products = comparedProducts();
+			var lines = products.length ? products.map( function ( p ) {
+				var price = Core.priceParts( p.prices );
+				var st = stockText( p );
+				var r = ratingValue( p );
+				return { text: [ plain( p.name ), price.text, st.text, r ? fmt( t.compareStars || '%s stars', String( Math.round( r * 10 ) / 10 ) ) : '' ].filter( Boolean ).join( ' · ' ), tone: 'bad' === st.tone ? 'bad' : '', strong: false };
+			} ) : [ t.compareEmptyVr || 'Nothing to compare yet. Point at a product and choose Compare.' ];
+			var buttons = [];
+			if ( products.length ) {
+				buttons.push( { label: t.compareClear || 'Clear the comparison', onChoose: function () {
+					comparing.write( [] );
+					renderCompareBar();
+					if ( panel ) {
+						panel.update( spec() );
+					}
+				} } );
+			}
+			buttons.push( { label: t.vrClose || 'Close', primary: true, onChoose: function () {
+				if ( panel ) {
+					panel.close();
+				}
+			} } );
+			return { title: t.compareTitle || 'Compare products', lines: lines, buttons: buttons };
+		};
+		panel = S.world && S.world.vrPanel( spec() );
+	}
+
+	/* ------------------------------------------------------------------ */
 	/* Product panel                                                        */
 	/* ------------------------------------------------------------------ */
 
@@ -2119,6 +2556,13 @@
 		} }, [ el( 'span', { className: 'aisleza-heart', 'aria-hidden': 'true' } ), el( 'span', { className: 'aisleza-pd__save-text' } ) ] );
 		actions.appendChild( P.saveBtn );
 		renderSaveBtn();
+		if ( false !== cfg.compare ) {
+			P.compareBtn = el( 'button', { type: 'button', className: 'aisleza-btn aisleza-pd__compare', onclick: function () {
+				toggleCompare( product.id );
+			} }, [ el( 'span', { className: 'aisleza-compare-icon', 'aria-hidden': 'true' } ), el( 'span', { className: 'aisleza-pd__compare-text' } ) ] );
+			actions.appendChild( P.compareBtn );
+			renderCompareBtn();
+		}
 		info.appendChild( actions );
 		info.appendChild( P.tryNote );
 		info.appendChild( P.msgEl );
@@ -2347,6 +2791,20 @@
 		}
 
 		refreshTryOn();
+
+		// Add-ons hear the product window's stock whenever it is drawn or the chosen options change (a size sold
+		// out): a DOM event 'aisleza:product-stock' on the store's root (it bubbles) with { product, variation,
+		// inStock, actions }; variation is the chosen variation's details, else null.
+		try {
+			mount.dispatchEvent( new window.CustomEvent( 'aisleza:product-stock', { bubbles: true, detail: {
+				product: product,
+				variation: product.type === 'variable' && P.detail && P.detail.id !== product.id ? P.detail : null,
+				inStock: !! f.inStock,
+				actions: P.actionsEl
+			} } ) );
+		} catch ( e ) {
+			// An add-on never breaks the product window.
+		}
 	}
 
 	function setMessage( text, kind, actions ) {
@@ -3065,6 +3523,138 @@
 	}
 
 	/* ------------------------------------------------------------------ */
+	/* People shopping now                                                  */
+	/* ------------------------------------------------------------------ */
+
+	/*
+	 * The browser posts its place in the store to the shop's own site every few seconds (cfg.people: url, room,
+	 * every) with a random id made for this tab, and gets back how many others are in the same store and where
+	 * they stand. Paused while the tab is hidden; a shopper who stays still without touching anything for ten
+	 * minutes stops being counted until they move again.
+	 */
+	var people = { id: '', timer: 0, wait: 0, last: '', still: 0, input: Date.now(), gone: false, off: false };
+
+	function peopleId() {
+		var id = '';
+		try {
+			id = sessionStorage.getItem( 'aisleza:pid' ) || '';
+		} catch ( e ) {}
+		if ( ! /^[a-f0-9]{16}$/.test( id ) ) {
+			var a = new Uint8Array( 8 );
+			( window.crypto || window.msCrypto ).getRandomValues( a );
+			id = Array.prototype.map.call( a, function ( b ) {
+				return ( b < 16 ? '0' : '' ) + b.toString( 16 );
+			} ).join( '' );
+			try {
+				sessionStorage.setItem( 'aisleza:pid', id );
+			} catch ( e ) {}
+		}
+		return id;
+	}
+
+	function renderPeople( n ) {
+		if ( ! ui.people ) {
+			return;
+		}
+		ui.people.hidden = ! ( n > 0 );
+		if ( n > 0 ) {
+			ui.people.querySelector( '.aisleza-people__text' ).textContent = 1 === n ? t.peopleOne || '1 other shopper here now' : ( n > 99 ? fmt( t.peopleMore || '%d+ other shoppers here now', 99 ) : fmt( t.peopleMany || '%d other shoppers here now', n ) );
+		}
+	}
+
+	function postPeople( body ) {
+		if ( typeof window.aislezaPeopleSend === 'function' ) {
+			return Promise.resolve( window.aislezaPeopleSend( body ) ); // A platform that posts its own way (Wix).
+		}
+		return fetch( cfg.people.url, { method: 'POST', credentials: 'same-origin', keepalive: !! body.left, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( body ) } ).then( function ( r ) {
+			if ( ! r.ok ) {
+				throw new Error( 'people ' + r.status );
+			}
+			return r.json();
+		} );
+	}
+
+	function nextPeople( ms ) {
+		clearTimeout( people.timer );
+		people.timer = setTimeout( pingPeople, ms );
+	}
+
+	function pingPeople() {
+		var every = Math.max( 8, Number( cfg.people.every ) || 12 ) * 1000;
+		if ( people.off || document.visibilityState === 'hidden' ) {
+			return; // visibilitychange starts it again.
+		}
+		var pose = S.world && S.world.shopper ? S.world.shopper() : null;
+		var key = pose ? Math.round( pose.x * 4 ) + ',' + Math.round( pose.z * 4 ) + ',' + Math.round( pose.yaw * 8 ) : '';
+		var now = Date.now();
+		if ( key !== people.last ) {
+			people.last = key;
+			people.still = now;
+		}
+		if ( now - Math.max( people.still, people.input ) > 600000 ) {
+			if ( ! people.gone ) {
+				people.gone = true; // Away from the screen: not counted until they move.
+				postPeople( { id: people.id, room: cfg.people.room, left: true } ).catch( function () {} );
+				renderPeople( 0 );
+				if ( S.world && S.world.setPeople ) {
+					S.world.setPeople( [] );
+				}
+			}
+			nextPeople( every );
+			return;
+		}
+		people.gone = false;
+		postPeople( { id: people.id, room: cfg.people.room, x: pose ? pose.x : null, z: pose ? pose.z : null, yaw: pose ? pose.yaw : null } ).then( function ( d ) {
+			if ( d && d.off ) {
+				people.off = true;
+				renderPeople( 0 );
+				return;
+			}
+			people.wait = 0;
+			renderPeople( d ? Number( d.n ) || 0 : 0 );
+			if ( S.world && S.world.setPeople ) {
+				S.world.setPeople( d && Array.isArray( d.people ) ? d.people : [] );
+			}
+			nextPeople( every );
+		} ).catch( function () {
+			people.wait = Math.min( 120000, ( people.wait || every ) * 2 ); // The site is busy or blocks it: back off.
+			nextPeople( people.wait );
+		} );
+	}
+
+	function startPeople() {
+		if ( ! cfg.people || ! ( cfg.people.url || typeof window.aislezaPeopleSend === 'function' ) || ! window.fetch || ! window.JSON ) {
+			return;
+		}
+		people.id = peopleId();
+		var touch = function () {
+			people.input = Date.now();
+			if ( people.gone ) {
+				nextPeople( 300 );
+			}
+		};
+		[ 'pointerdown', 'keydown', 'wheel', 'touchstart' ].forEach( function ( type ) {
+			document.addEventListener( type, touch, { passive: true } );
+		} );
+		document.addEventListener( 'visibilitychange', function () {
+			if ( document.visibilityState === 'visible' ) {
+				nextPeople( 400 );
+			}
+		} );
+		window.addEventListener( 'pageshow', function ( e ) {
+			if ( e.persisted ) {
+				nextPeople( 400 ); // Back from the browser's page cache.
+			}
+		} );
+		window.addEventListener( 'pagehide', function () {
+			if ( people.id && ! people.off ) {
+				postPeople( { id: people.id, room: cfg.people.room, left: true } ).catch( function () {} );
+			}
+		} );
+		nextPeople( 1500 );
+	}
+
+	/* ------------------------------------------------------------------ */
 	/* Boot                                                                 */
 	/* ------------------------------------------------------------------ */
 
@@ -3079,6 +3669,7 @@
 	renderCart();
 	listenForOtherCarts();
 	syncCart();
+	startPeople();
 
 	if ( sections.length ) {
 		fetchShelf( sectionQuery( sections[ 0 ], { per_page: cfg.perShelf, page: 1, orderby: cfg.orderby, order: cfg.order, catalog_visibility: 'catalog' } ) ).then( function ( data ) {

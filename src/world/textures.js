@@ -328,7 +328,7 @@ function roundRect( ctx, x, y, w, h, r ) {
  * Hanging aisle sign: deep green with a fine inset rule, the section name in serif and a small
  * aisle number; a thin strip of the section colour keeps it matching the minimap.
  */
-export function signCanvas( S, number, label, accent ) {
+export function signCanvas( S, number, label, accent, logo ) {
 	const c = makeCanvas( 1024, 256 );
 	const ctx = c.getContext( '2d' );
 	ctx.fillStyle = S.palette.sign;
@@ -340,6 +340,18 @@ export function signCanvas( S, number, label, accent ) {
 	ctx.fillRect( 18, 222, 988, 16 );
 	ctx.fillStyle = S.palette.signInk;
 	ctx.textBaseline = 'middle';
+	if ( logo ) {
+		// A seller's or brand's logo on a light card at the left, the name beside it.
+		const box = fitBox( logo, 168, 168 );
+		ctx.fillStyle = '#ffffff';
+		ctx.fillRect( 40, 36, 184, 184 );
+		ctx.drawImage( logo, 132 - box.w / 2, 128 - box.h / 2, box.w, box.h );
+		ctx.fillStyle = S.palette.signInk;
+		ctx.textAlign = 'center';
+		ctx.font = '400 96px ' + signFont( S );
+		ctx.fillText( ellipsize( ctx, label, 720 ), 618, 124 );
+		return c;
+	}
 	ctx.textAlign = 'left';
 	ctx.font = '600 40px ' + FONT;
 	ctx.globalAlpha = 0.7;

@@ -2800,3 +2800,410 @@ body.admin-bar .aisleza.is-fill {
 .aisleza .aisleza-saved-msg .aisleza-pd__url {
 	min-width: 260px;
 }
+
+/* Compare (up to three products): the icon, the pill over the store, the product window's button and the window. */
+.aisleza .aisleza-compare-icon {
+	display: inline-block;
+	flex: 0 0 auto;
+	width: 18px;
+	height: 18px;
+	background: currentColor;
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='7' height='14' rx='1.5'/%3E%3Crect x='14' y='5' width='7' height='14' rx='1.5'/%3E%3C/svg%3E") center / contain no-repeat;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='7' height='14' rx='1.5'/%3E%3Crect x='14' y='5' width='7' height='14' rx='1.5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.aisleza .aisleza-pd__compare {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	border: 1.5px solid var(--aisleza-line);
+	background: #fff;
+	color: var(--aisleza-ink);
+}
+
+.aisleza .aisleza-pd__compare.is-on,
+.aisleza .aisleza-pd__compare.is-on:hover {
+	border-color: var(--aisleza-ink);
+	background: var(--aisleza-ink);
+	color: #fff;
+}
+
+.aisleza .aisleza-pd__compare:focus-visible,
+.aisleza .aisleza-comparebar button:focus-visible,
+.aisleza .aisleza-compare__stage:focus-visible,
+.aisleza .aisleza-compare__name:focus-visible,
+.aisleza .aisleza-compare__remove:focus-visible {
+	outline: 2px solid var(--aisleza-focus);
+	outline-offset: 2px;
+}
+
+.aisleza-comparebar {
+	position: absolute;
+	z-index: 4;
+	bottom: 16px;
+	left: 50%;
+	display: flex;
+	align-items: stretch;
+	overflow: hidden;
+	border-radius: 999px;
+	background: var(--aisleza-ink);
+	box-shadow: 0 10px 28px -8px rgba(20, 24, 40, .55);
+	transform: translateX(-50%);
+	animation: aisleza-compare-in .25s cubic-bezier(.2, .7, .2, 1);
+}
+
+.aisleza-comparebar[hidden] {
+	display: none;
+}
+
+/* In the walk-in store the trolley fills the bottom of the view: the pill goes to the top. */
+.aisleza.is-3d:not(.aisleza--list):not(.is-searching) .aisleza-comparebar {
+	top: 12px;
+	bottom: auto;
+}
+
+/* People shopping now: a quiet chip at the bottom left of the store. */
+.aisleza-people {
+	position: absolute;
+	z-index: 3;
+	left: 14px;
+	bottom: 14px;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-width: calc(100% - 28px);
+	padding: 7px 13px 7px 11px;
+	border-radius: 999px;
+	background: rgba(20, 24, 40, .72);
+	color: #fff;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.25;
+	pointer-events: none;
+	-webkit-backdrop-filter: blur(6px);
+	backdrop-filter: blur(6px);
+	animation: aisleza-people-in .3s ease-out;
+}
+
+.aisleza-people[hidden],
+.aisleza.aisleza--list .aisleza-people {
+	display: none;
+}
+
+.aisleza-people__dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #3ddc84;
+	box-shadow: 0 0 0 0 rgba(61, 220, 132, .6);
+	animation: aisleza-people-dot 2.4s ease-out infinite;
+}
+
+@keyframes aisleza-people-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+}
+
+@keyframes aisleza-people-dot {
+	70% {
+		box-shadow: 0 0 0 7px rgba(61, 220, 132, 0);
+	}
+	100% {
+		box-shadow: 0 0 0 0 rgba(61, 220, 132, 0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.aisleza-people,
+	.aisleza-people__dot {
+		animation: none;
+	}
+}
+
+@keyframes aisleza-compare-in {
+	from {
+		opacity: 0;
+		transform: translate(-50%, 10px);
+	}
+}
+
+.aisleza .aisleza-comparebar button {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	border: 0;
+	background: none;
+	color: #fff;
+	font: inherit;
+	font-size: 15px;
+	font-weight: 700;
+	cursor: pointer;
+}
+
+.aisleza .aisleza-comparebar__open {
+	padding: 0 16px 0 18px;
+}
+
+.aisleza .aisleza-comparebar__clear {
+	justify-content: center;
+	width: 44px;
+	border-inline-start: 1px solid rgba(255, 255, 255, .25) !important;
+	font-size: 22px !important;
+	font-weight: 400 !important;
+}
+
+.aisleza .aisleza-comparebar button:hover {
+	background: rgba(255, 255, 255, .12);
+}
+
+.aisleza-dialog--compare .aisleza-dialog__panel {
+	width: min(980px, 96vw);
+}
+
+.aisleza .aisleza-compare__title {
+	margin: 0 0 12px;
+	padding-inline-end: 48px;
+	font-size: 22px;
+	font-weight: 700;
+	line-height: 1.25;
+}
+
+.aisleza .aisleza-compare__title:focus {
+	outline: none;
+}
+
+.aisleza .aisleza-compare__note {
+	margin: 0 0 14px;
+	color: var(--aisleza-muted);
+}
+
+.aisleza-compare__stage {
+	display: block;
+	width: 100%;
+	height: clamp(190px, 34vh, 300px);
+	margin-bottom: 16px;
+	border-radius: 14px;
+	background: var(--aisleza-canvas);
+	cursor: grab;
+	touch-action: pan-y;
+}
+
+.aisleza-compare__stage:active {
+	cursor: grabbing;
+}
+
+.aisleza-compare__wrap {
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+}
+
+.aisleza-compare__table {
+	width: 100%;
+	min-width: 480px;
+	border-collapse: collapse;
+	table-layout: fixed;
+	font-size: 15px;
+}
+
+.aisleza-compare__table--1 {
+	min-width: 0;
+	max-width: 520px;
+}
+
+.aisleza-compare__table th,
+.aisleza-compare__table td {
+	padding: 10px 12px;
+	border-bottom: 1px solid var(--aisleza-line);
+	text-align: start;
+	vertical-align: top;
+}
+
+.aisleza-compare__table tbody th {
+	width: 120px;
+	color: var(--aisleza-muted);
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: .02em;
+	text-transform: uppercase;
+}
+
+.aisleza-compare__corner {
+	width: 120px;
+}
+
+.aisleza-compare__table thead th {
+	border-bottom: 2px solid var(--aisleza-line);
+}
+
+/* The labels column stays in view while a phone scrolls across. */
+.aisleza-compare__table tbody th,
+.aisleza-compare__corner {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	background: #fff;
+}
+
+.aisleza-compare__product {
+	display: grid;
+	align-content: start;
+	gap: 6px;
+}
+
+.aisleza-compare__thumb {
+	width: 64px;
+	height: 64px;
+	border-radius: 10px;
+	background: var(--aisleza-canvas);
+	object-fit: contain;
+}
+
+.aisleza .aisleza-compare__name {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--aisleza-ink);
+	font: inherit;
+	font-size: 16px;
+	font-weight: 700;
+	line-height: 1.3;
+	text-align: start;
+	text-decoration: underline;
+	text-decoration-color: var(--aisleza-line);
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+
+.aisleza .aisleza-compare__name:hover {
+	text-decoration-color: currentColor;
+}
+
+.aisleza .aisleza-compare__remove {
+	justify-self: start;
+	padding: 2px 0;
+	border: 0;
+	background: none;
+	color: var(--aisleza-muted);
+	font: inherit;
+	font-size: 13px;
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+.aisleza-compare__price {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 8px;
+}
+
+.aisleza-compare__price strong {
+	font-size: 17px;
+}
+
+.aisleza-compare__price del {
+	color: var(--aisleza-muted);
+	font-size: 14px;
+}
+
+.aisleza-compare__best {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: #e3f3ec;
+	color: var(--aisleza-ok);
+	font-size: 12px;
+	font-weight: 700;
+	white-space: nowrap;
+}
+
+.aisleza-compare__table .aisleza-pd__rating {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	margin: 0;
+	font-size: 14px;
+}
+
+.aisleza-compare__stock.is-ok {
+	color: var(--aisleza-ok);
+	font-weight: 600;
+}
+
+.aisleza-compare__stock.is-low {
+	color: #9a5b00;
+	font-weight: 600;
+}
+
+.aisleza-compare__stock.is-bad {
+	color: var(--aisleza-err);
+	font-weight: 600;
+}
+
+.aisleza-compare__none {
+	color: var(--aisleza-muted);
+}
+
+.aisleza-compare__about {
+	color: var(--aisleza-muted);
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.aisleza-compare__actions td {
+	border-bottom: 0;
+	padding-top: 14px;
+}
+
+.aisleza-compare__actions .aisleza-btn {
+	width: 100%;
+}
+
+.aisleza-compare__actions .aisleza-btn.is-done {
+	background: var(--aisleza-ok);
+	border-color: var(--aisleza-ok);
+	color: #fff;
+}
+
+@media (max-width: 640px) {
+	/* Under the store map (top right) on a phone. */
+	.aisleza.is-3d:not(.aisleza--list):not(.is-searching) .aisleza-comparebar {
+		top: 126px;
+	}
+
+	.aisleza-compare__stage {
+		height: clamp(150px, 24vh, 210px);
+	}
+
+	.aisleza-compare__table {
+		font-size: 14px;
+	}
+
+	.aisleza-compare__table tbody th,
+	.aisleza-compare__corner {
+		width: 96px;
+	}
+
+	/* The labels' column is narrow: smaller capitals, so "Availability" stays on one line. */
+	.aisleza-compare__table tbody th {
+		font-size: 11px;
+		letter-spacing: 0;
+	}
+
+	.aisleza-compare__table th,
+	.aisleza-compare__table td {
+		padding: 8px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.aisleza-comparebar {
+		animation: none;
+	}
+}

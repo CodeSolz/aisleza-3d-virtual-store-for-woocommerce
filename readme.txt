@@ -1,11 +1,11 @@
 === Aisleza — 3D Virtual Store for WooCommerce ===
 Contributors: codesolz, m.tuhin
-Tags: virtual store, virtual showroom, 3d store, virtual shopping, 3d virtual store
+Tags: 3d, virtual store, showroom, virtual reality, vr
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
 Requires Plugins: woocommerce
-Stable tag: 1.1.5
+Stable tag: 1.1.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,7 +15,7 @@ A 3D virtual store and virtual showroom for WooCommerce: customers walk aisles o
 
 **Give customers a new way to explore your online store.**
 
-Aisleza is a free 3D virtual store plugin for WooCommerce. It turns your catalog into a walk-through 3D shop, an online showroom customers explore right in the browser, with no app or special equipment needed. Customers with a VR headset can even walk it in virtual reality. It brings 3D ecommerce and virtual shopping to the store you already run. Your categories become aisles, your product images appear on shelves, and customers browse, choose product options and add items to their trolley as they walk around.
+Aisleza is a free 3D virtual store plugin for WooCommerce. It turns your catalog into a walk-through 3D shop, an online showroom every customer explores right in the browser on a computer, tablet or phone, with no app or special equipment needed. Customers who own a VR headset can also step inside in virtual reality, but nobody needs one. It brings 3D ecommerce and virtual shopping to the store you already run. Your categories become aisles, your product images appear on shelves, and customers browse, choose product options and add items to their trolley as they walk around.
 
 The trolley is connected to your existing WooCommerce cart. When customers are ready to buy, they continue to your regular checkout, with the payment and shipping options you already offer.
 
@@ -51,6 +51,8 @@ WooCommerce keeps managing your prices, stock, taxes, discounts and checkout. Ai
 * **"Show me where it is":** search inside the store, then let the store walk the customer to the product's shelf.
 * **Shelf stickers:** "New" on products added in the last 30 days and "Only N left" from WooCommerce's own low-stock count.
 * **Saved products:** a heart in the product window saves products for later on the customer's device, with no account needed. "Share my list" gives a link that opens the list in the store.
+* **Compare in 3D:** customers press "Compare" on up to three products and see them side by side on a table in 3D, with price, rating, availability, attributes and description compared below.
+* **People shopping now:** "3 other shoppers here now" and faint figures where other customers walk make the store feel open and busy. Real visitors only; you can switch it off.
 * **Product and aisle links:** links that open the 3D store at a product or an aisle, and "Share this product" through the phone's share sheet or a copied link.
 * **"See it in the 3D store":** an optional button on your product pages that walks the customer to that product in the store.
 
@@ -156,7 +158,7 @@ Yes. In the browser of a Meta Quest, Apple Vision Pro or Android XR headset, the
 
 = Does Aisleza store personal data or set cookies? =
 
-The free plugin does not collect personal data or set its own cookies. It uses browser session storage to remember display preferences and navigation state, such as the last aisle and trolley position, which is cleared when the tab closes. Two choices stay on the customer's device in local storage until they clear it: their saved products (product IDs only) and whether the lighter lite mode is used. No personal data is kept in either. The cart uses WooCommerce's own session.
+The free plugin does not collect personal data or set its own cookies. It uses browser session storage to remember display preferences and navigation state, such as the last aisle and trolley position, which is cleared when the tab closes. Two choices stay on the customer's device in local storage until they clear it: their saved products (product IDs only) and whether the lighter lite mode is used. No personal data is kept in either. The cart uses WooCommerce's own session. People shopping now sends your own site, every few seconds while the store is on screen, a random number made for the browser tab and where the customer stands in the store; it is kept in a small table for two minutes at most and holds nothing about who the customer is. Switch it off under Store view, "Other shoppers".
 
 Optional add-ons and integrations may process additional data. Review their documentation and settings when you enable them.
 
@@ -188,6 +190,13 @@ Aisleza removes its settings. The page you created for the virtual store stays i
 6. Admin settings for the store page, aisles and display options.
 
 == Changelog ==
+
+= 1.1.6 =
+* Added Compare in 3D: customers press "Compare" in a product window on up to three products, and "Compare (3)" over the store shows them side by side on a table in 3D, with price, rating, availability, attributes and description compared below, the lowest price marked and "Add to trolley" for each. In VR headsets too.
+* Added People shopping now: customers see how many other people are in the store ("3 other shoppers here now") and faint figures where they walk. Real visitors only; each browser tab sends your own site a random number and its place, forgotten two minutes after it leaves. Switch it off under Store view, "Other shoppers".
+* Improved: the 3D store waits for add-ons to finish loading, so their fixtures appear even when a customer reloads straight into the store.
+* Added hooks for add-ons: an "aisleza:product-stock" event, world.capture() for recording the store, aisles listing chosen products with a logo, and window.aislezaPeopleSend (see the integration contract).
+* Fixed: on phones the comparison's row labels are smaller, so "Availability" stays on one line.
 
 = 1.1.5 =
 * Added VR headset support: on Meta Quest, Apple Vision Pro and Android XR headsets, customers choose "Enter VR" and walk the store in virtual reality, in the headset's browser with no app. Point at the floor to move (or use the left stick), turn with the right stick, point at a product for its name and price and add simple products to the trolley. Checkout and products with options open on the normal page.
@@ -229,6 +238,9 @@ Aisleza removes its settings. The page you created for the virtual store stays i
 * Includes shelf wall and list views, plus an optional WearGraph virtual try-on integration.
 
 == Upgrade Notice ==
+
+= 1.1.6 =
+Compare up to three products side by side in 3D, and see how many other people are shopping in the store right now.
 
 = 1.1.5 =
 Customers with a VR headset (Meta Quest, Apple Vision Pro, Android XR) can now walk your store in virtual reality.

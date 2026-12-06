@@ -11,12 +11,18 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Add-ons may add aisles that list products by a Store API query (aisleza_query_aisles), such as
- * new arrivals or products on sale. They join the category aisles at the start or the end. Only
- * the query keys and values below are passed on, so an aisle stays a plain product listing.
+ * new arrivals, products on sale or one seller's products. They join the category aisles at the
+ * start or the end, or replace them (aisleza_category_aisles). Only the query keys and values
+ * below are passed on, so an aisle stays a plain product listing.
  */
 final class QueryAisles {
 
 	public const ORDERBY = array( 'date', 'popularity', 'price', 'rating', 'title', 'menu_order' );
+
+	/**
+	 * Product ids an aisle may list: as many as the store loads into one aisle.
+	 */
+	public const MAX_INCLUDE = 48;
 
 	/**
 	 * The category sections with the add-ons' query aisles placed at the start or the end.
@@ -31,9 +37,10 @@ final class QueryAisles {
 		 *
 		 * Each entry: array( 'key' => string ([a-z0-9-], names the aisle for the add-on),
 		 * 'label' => string, 'query' => array (Store API parameters: orderby, order, on_sale,
-		 * featured, after, before), 'count' => int (products in it, for the store's size and the
-		 * map), 'position' => 'start'|'end' ). An aisle with no products is hidden unless the store
-		 * shows empty aisles; invalid entries and repeated keys are dropped.
+		 * featured, after, before, include: up to 48 product ids), 'count' => int (products in
+		 * it, for the store's size and the map), 'position' => 'start'|'end', 'logo' => optional
+		 * https picture for the aisle's signs ). An aisle with no products is hidden unless the
+		 * store shows empty aisles; invalid entries and repeated keys are dropped.
 		 *
 		 * @param array<int,mixed>    $aisles   Query aisles.
 		 * @param array<string,mixed> $settings Store settings.
@@ -53,17 +60,31 @@ final class QueryAisles {
 				'label'   => $aisle['label'],
 				'name'    => $aisle['label'],
 				'accent'  => (string) ( $settings['accent'] ?? '' ),
-				'image'   => '',
+				'image'   => $aisle['logo'],
 				'count'   => $aisle['count'],
 				'filters' => array(),
 				'key'     => $aisle['key'],
 				'query'   => $aisle['query'],
 			);
+			if ( '' !== $aisle['logo'] ) {
+				$section['logo'] = $aisle['logo']; // Drawn on the aisle's hanging signs too.
+			}
 			if ( 'start' === $aisle['position'] ) {
 				$start[] = $section;
 			} else {
 				$end[] = $section;
 			}
+		}
+		/**
+		 * Whether the category aisles show beside the add-ons' aisles. An add-on whose aisles
+		 * replace them (one aisle per seller) returns false; they still show when no add-on aisle
+		 * is left, so the store is never empty.
+		 *
+		 * @param bool                $show     Default true.
+		 * @param array<string,mixed> $settings Store settings.
+		 */
+		if ( ( $start || $end ) && false === apply_filters( 'aisleza_category_aisles', true, $settings ) ) {
+			$sections = array();
 		}
 		return array_merge( $start, $sections, $end );
 	}
@@ -72,7 +93,7 @@ final class QueryAisles {
 	 * Valid query aisles: a key, a label and a query with at least one allowed parameter.
 	 *
 	 * @param array<int,mixed> $raw Aisles from add-ons.
-	 * @return array<int,array{key:string,label:string,query:array<string,string>,count:int,position:string}>
+	 * @return array<int,array{key:string,label:string,query:array<string,string>,count:int,position:string,logo:string}>
 	 */
 	public static function clean( array $raw ): array {
 		$out  = array();
@@ -95,6 +116,7 @@ final class QueryAisles {
 				'query'    => $query,
 				'count'    => isset( $aisle['count'] ) && is_numeric( $aisle['count'] ) ? max( 0, (int) $aisle['count'] ) : 0,
 				'position' => isset( $aisle['position'] ) && 'start' === $aisle['position'] ? 'start' : 'end',
+				'logo'     => isset( $aisle['logo'] ) && is_string( $aisle['logo'] ) && preg_match( '#^https?://[^\s"\'<>]+$#iD', $aisle['logo'] ) ? esc_url_raw( $aisle['logo'] ) : '',
 			);
 		}
 		return $out;
@@ -122,6 +144,18 @@ final class QueryAisles {
 		foreach ( array( 'after', 'before' ) as $date ) {
 			if ( isset( $raw[ $date ] ) && is_string( $raw[ $date ] ) && preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/D', $raw[ $date ] ) ) {
 				$out[ $date ] = $raw[ $date ];
+			}
+		}
+		if ( isset( $raw['include'] ) ) {
+			$list = is_array( $raw['include'] ) ? $raw['include'] : ( is_string( $raw['include'] ) ? explode( ',', $raw['include'] ) : array() );
+			$ids  = array();
+			foreach ( $list as $id ) {
+				if ( ( is_int( $id ) || ( is_string( $id ) && ctype_digit( trim( $id ) ) ) ) && (int) $id > 0 ) {
+					$ids[ (int) $id ] = true;
+				}
+			}
+			if ( $ids ) {
+				$out['include'] = implode( ',', array_slice( array_keys( $ids ), 0, self::MAX_INCLUDE ) );
 			}
 		}
 		return $out;

@@ -919,6 +919,18 @@ export class Vr {
 			} else if ( 'failed' === status ) {
 				lines.unshift( { text: text( this.t, 'vrNotAdded' ), tone: 'bad' } );
 			}
+			// Compare (the page's list): add it or take it out; a full list says so.
+			const cmp = this.page.compare;
+			if ( 'added' !== status && cmp && typeof cmp.toggle === 'function' ) {
+				const on = cmp.has( id );
+				if ( this.state.full ) {
+					lines.push( { text: String( this.t.compareFull || 'You can compare up to %d products. Take one out to add another.' ).replace( '%d', String( cmp.max || 3 ) ), tone: 'bad' } );
+				}
+				buttons.push( { label: cmp.label( on ), on: () => {
+					this.state.full = null === cmp.toggle( id );
+					this.redraw();
+				} } );
+			}
 			if ( 'added' !== status ) {
 				buttons.push( { label: text( this.t, 'vrClose' ), on: () => this.panel.hide() } );
 			}

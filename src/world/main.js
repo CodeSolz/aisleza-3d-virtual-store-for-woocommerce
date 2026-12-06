@@ -35,11 +35,13 @@ import { StoreRoom } from './room.js';
 import { buildStore, HELPERS, layout, SHELF } from './scene.js';
 import { registerFixture } from './fixtures.js';
 import { liteReason, rememberSlow } from './lite.js';
+import { compareStage, COMPARE_MAX } from './compare.js';
+import { People, PEOPLE_MAX } from './people.js';
 import { registerProductModels, toUsdz } from './models.js';
 import { registerStyle } from './styles.js';
 import { resolveSkin } from './skin.js';
 import { Shelves } from './shelves.js';
-import { plaqueCanvas, toTexture } from './textures.js';
+import { loadImage, plaqueCanvas, signCanvas, toTexture } from './textures.js';
 import { brandTrolley, buildTrolley, fillTrolley } from './trolley.js';
 import { Vr } from './vr.js';
 
@@ -311,6 +313,7 @@ class World {
 		this.extras = []; // Add-on objects in the store (addObject), with their click handlers.
 		this.poseTarget = { swivel: 0, reach: REACH };
 		this.showLogo( built.doorSign );
+		this.showAisleLogos( built.aisleSigns );
 
 		this.shelves = new Shelves( this.L, {
 			skin: this.skin,
@@ -1303,6 +1306,9 @@ class World {
 	/* -------------------------------------------------------------- Frame */
 
 	resize() {
+		if ( this.capturing ) {
+			return; // A recording keeps its own size (capture); the screen's size comes back after it.
+		}
 		const w = Math.max( 1, this.box.clientWidth );
 		const h = Math.max( 1, this.box.clientHeight );
 		const ratio = Math.max( 0.5, Math.min( this.maxRatio, Math.sqrt( this.pixelBudget / ( w * h ) ) ) * this.quality );
@@ -1452,7 +1458,7 @@ class World {
 
 	request() {
 		this.dirty = true;
-		if ( this.vr && this.vr.active ) {
+		if ( this.capturing || ( this.vr && this.vr.active ) ) {
 			return; // The headset draws every frame (vr.js).
 		}
 		if ( ! this.raf && ! this.destroyed ) {
@@ -1482,65 +1488,7 @@ class World {
 		}
 		this.hover();
 		if ( this.dirty || active ) {
-			// The trolley goes on its own canvas only while it overlaps add-on HTML that shows.
-			const onTop = !! this.trolleyOverlaps;
-			if ( onTop !== this.trolleyOnTop ) {
-				this.trolleyOnTop = onTop;
-				( onTop ? this.trolleyRig : this.body ).add( this.trolley );
-			}
-			// Add-on objects (with front) in front of that HTML join the trolley's canvas the same way.
-			let extrasOnTop = false;
-			this.extras.forEach( ( x ) => {
-				const top = x.onTop && x.object.visible;
-				if ( top !== x.drawnOnTop ) {
-					x.drawnOnTop = top;
-					( top ? this.trolleyScene : this.scene ).add( x.object );
-				}
-				extrasOnTop = extrasOnTop || top;
-			} );
-			if ( ! onTop && ! extrasOnTop && this.overlayDrawn ) {
-				this.trolleyRenderer.clear();
-			}
-			this.overlayDrawn = onTop || extrasOnTop;
-			this.renderer.render( this.scene, this.camera );
-			// The shader warm-up (warmShaders): a couple of real draws, then it goes.
-			if ( this.warm ) {
-				// The objects just drawn rest; the next two take their turn.
-				const wm = this.warm;
-				wm.items.forEach( ( o, k ) => ( o.visible = k >= wm.next && k < wm.next + 2 ) );
-				wm.next += 2;
-				wm.frames = wm.next > wm.items.length + 1 ? 0 : 1;
-				// The trolley's own canvas (used in front of add-on HTML) has its own
-				// shaders: draw the trolley there once now and clear it in the same frame (nothing
-				// shows), so moving onto it later doesn't freeze the store for a moment.
-				if ( ! this.warm.trolley && ! onTop && this.rig.trolley ) {
-					this.warm.trolley = true;
-					this.trolleyRig.position.copy( this.body.position );
-					this.trolleyRig.quaternion.copy( this.body.quaternion );
-					this.trolleyRig.add( this.trolley );
-					this.trolleyRenderer.render( this.trolleyScene, this.camera );
-					this.trolleyRenderer.clear();
-					this.body.add( this.trolley );
-				}
-				if ( this.warm.frames <= 0 ) {
-					this.scene.remove( this.warm.group );
-					this.warm.free();
-					this.warm = null;
-					this.warmed = true; // Read by the browser checks.
-				} else {
-					this.request();
-				}
-			}
-			if ( onTop || extrasOnTop ) {
-				this.trolleyRig.position.copy( this.body.position );
-				this.trolleyRig.quaternion.copy( this.body.quaternion );
-				this.trolleyRenderer.render( this.trolleyScene, this.camera );
-			}
-			if ( this.updateOverlays( now ) ) {
-				this.css.render( this.cssScene, this.camera );
-			}
-			this.dirty = false;
-			this.frames = ( this.frames || 0 ) + 1;
+			this.draw( now, false );
 		}
 		// One drawing loop only: a redraw asked for during this frame (an add-on) has
 		// already scheduled the next one.
@@ -1551,6 +1499,72 @@ class World {
 			this.drawnMap = true;
 			this.drawMap();
 		}
+	}
+
+	/**
+	 * Draw the store once. For a recording (capture), everything goes on the store's own canvas: the
+	 * trolley never moves to its separate canvas and add-on HTML (addHtml) is left out.
+	 */
+	draw( now, recording ) {
+		// The trolley goes on its own canvas only while it overlaps add-on HTML that shows.
+		const onTop = ! recording && !! this.trolleyOverlaps;
+		if ( onTop !== this.trolleyOnTop ) {
+			this.trolleyOnTop = onTop;
+			( onTop ? this.trolleyRig : this.body ).add( this.trolley );
+		}
+		// Add-on objects (with front) in front of that HTML join the trolley's canvas the same way.
+		let extrasOnTop = false;
+		this.extras.forEach( ( x ) => {
+			const top = ! recording && x.onTop && x.object.visible;
+			if ( top !== x.drawnOnTop ) {
+				x.drawnOnTop = top;
+				( top ? this.trolleyScene : this.scene ).add( x.object );
+			}
+			extrasOnTop = extrasOnTop || top;
+		} );
+		if ( ! onTop && ! extrasOnTop && this.overlayDrawn ) {
+			this.trolleyRenderer.clear();
+		}
+		this.overlayDrawn = onTop || extrasOnTop;
+		this.renderer.render( this.scene, this.camera );
+		// The shader warm-up (warmShaders): a couple of real draws, then it goes.
+		if ( this.warm ) {
+			// The objects just drawn rest; the next two take their turn.
+			const wm = this.warm;
+			wm.items.forEach( ( o, k ) => ( o.visible = k >= wm.next && k < wm.next + 2 ) );
+			wm.next += 2;
+			wm.frames = wm.next > wm.items.length + 1 ? 0 : 1;
+			// The trolley's own canvas (used in front of add-on HTML) has its own
+			// shaders: draw the trolley there once now and clear it in the same frame (nothing
+			// shows), so moving onto it later doesn't freeze the store for a moment.
+			if ( ! this.warm.trolley && ! onTop && this.rig.trolley ) {
+				this.warm.trolley = true;
+				this.trolleyRig.position.copy( this.body.position );
+				this.trolleyRig.quaternion.copy( this.body.quaternion );
+				this.trolleyRig.add( this.trolley );
+				this.trolleyRenderer.render( this.trolleyScene, this.camera );
+				this.trolleyRenderer.clear();
+				this.body.add( this.trolley );
+			}
+			if ( this.warm.frames <= 0 ) {
+				this.scene.remove( this.warm.group );
+				this.warm.free();
+				this.warm = null;
+				this.warmed = true; // Read by the browser checks.
+			} else {
+				this.request();
+			}
+		}
+		if ( onTop || extrasOnTop ) {
+			this.trolleyRig.position.copy( this.body.position );
+			this.trolleyRig.quaternion.copy( this.body.quaternion );
+			this.trolleyRenderer.render( this.trolleyScene, this.camera );
+		}
+		if ( ! recording && this.updateOverlays( now ) ) {
+			this.css.render( this.cssScene, this.camera );
+		}
+		this.dirty = false;
+		this.frames = ( this.frames || 0 ) + 1;
 	}
 
 	/** Run the add-ons' frame functions (addTicker); returns whether any is animating. */
@@ -1659,6 +1673,28 @@ class World {
 		img.src = logo.url;
 	}
 
+	/**
+	 * Aisles with a logo (a seller's stall, a brand): the logo goes on their hanging signs. Until it
+	 * loads, or if it can't be used (a picture from another site that doesn't allow it), the sign
+	 * shows the aisle number and name.
+	 */
+	showAisleLogos( signs ) {
+		( signs || [] ).forEach( ( sign ) => {
+			loadImage( sign.logo ).then( ( img ) => {
+				if ( ! img || this.destroyed ) {
+					return;
+				}
+				const c = signCanvas( this.skin, sign.index + 1, sign.label, sign.accent, img );
+				sign.faces.forEach( ( face ) => {
+					const old = face.material.map;
+					face.material.map = toTexture( c );
+					old.dispose();
+				} );
+				this.request();
+			} );
+		} );
+	}
+
 	/** Where the shopper stands and looks, to rebuild the store around the same view. */
 	getView() {
 		return { x: this.body.position.x, z: this.body.position.z, yaw: this.body.rotation.y, pitch: this.camera.rotation.x };
@@ -1737,6 +1773,82 @@ class World {
 	/* ------------------------------------------------------- Add-on actions */
 
 	/**
+	 * Draw the store by hand, for a recording (an add-on's store video). The store stops drawing by
+	 * itself and draws at w × h pixels (each 240–3840); then each step( dt, view ) moves the store on by
+	 * dt seconds (walks, add-on tickers) and draws one frame, returning the canvas to copy at once.
+	 * With view { x, z, yaw, pitch } the camera stands there for this frame (a path of the add-on's
+	 * own; it should keep to the walkways, as nothing stops it).
+	 * Guided walks glide even for shoppers who asked for less motion, and add-on HTML (addHtml)
+	 * isn't drawn. end() gives the store back to the screen at the view it had. Returns null in a VR
+	 * headset, on a closed store or while another recording runs.
+	 */
+	capture( w, h ) {
+		const size = ( v ) => Math.round( Math.min( 3840, Math.max( 240, Number( v ) || 0 ) ) );
+		if ( this.capturing || this.destroyed || ( this.vr && this.vr.active ) ) {
+			return null;
+		}
+		const width = size( w );
+		const height = size( h );
+		const view = this.getView();
+		const reduced = this.o.reducedMotion;
+		const cap = { now: performance.now() };
+		this.capturing = cap;
+		cancelAnimationFrame( this.raf );
+		this.raf = 0;
+		this.o.reducedMotion = () => false;
+		this.renderer.setPixelRatio( 1 );
+		this.renderer.setSize( width, height, false );
+		this.camera.aspect = width / height;
+		this.camera.fov = width / height < 0.8 ? 74 : 62;
+		this.camera.updateProjectionMatrix();
+		const canvas = this.renderer.domElement;
+		return {
+			canvas,
+			width,
+			height,
+			step: ( dt, view ) => {
+				if ( this.capturing !== cap || this.destroyed ) {
+					return null;
+				}
+				const d = Math.min( 0.1, Math.max( 0, Number( dt ) || 0 ) );
+				cap.now += d * 1000;
+				// A camera path of the add-on's own: stand and look here this frame.
+				if ( view && [ view.x, view.z, view.yaw ].every( Number.isFinite ) ) {
+					this.auto = null;
+					this.body.position.set( view.x, 0, view.z );
+					this.body.rotation.y = view.yaw;
+					if ( Number.isFinite( view.pitch ) ) {
+						this.camera.rotation.x = Math.max( -0.75, Math.min( 0.5, view.pitch ) );
+					}
+					this.afterMove( false );
+				}
+				this.update( d );
+				this.runTickers( d, cap.now );
+				this.draw( cap.now, true );
+				return canvas;
+			},
+			end: () => {
+				if ( this.capturing !== cap ) {
+					return;
+				}
+				this.capturing = null;
+				this.o.reducedMotion = reduced;
+				this.auto = null;
+				if ( this.destroyed ) {
+					return;
+				}
+				this.resize();
+				this.setView( view );
+				this.settleTrolley();
+				this.pose = Object.assign( {}, this.poseTarget );
+				this.placeTrolley();
+				this.last = performance.now();
+				this.request();
+			}
+		};
+	}
+
+	/**
 	 * Run fn( dt, now ) every frame while the store draws; return true from it to keep drawing
 	 * (an animation). Returns a function that stops it. A function that throws is stopped.
 	 */
@@ -1787,6 +1899,28 @@ class World {
 			this.extras = this.extras.filter( ( x ) => x !== entry );
 			this.request();
 		};
+	}
+
+	/**
+	 * Other shoppers in the same store, as faint figures (people.js): [ { id, x, z, yaw } ], at most
+	 * PEOPLE_MAX. An empty list lets every figure fade out.
+	 */
+	setPeople( list ) {
+		if ( this.destroyed ) {
+			return;
+		}
+		if ( ! this.people ) {
+			if ( ! Array.isArray( list ) || ! list.length ) {
+				return;
+			}
+			this.people = new People( this, this.o.accent );
+		}
+		this.people.set( list );
+	}
+
+	/** How many other shoppers' figures stand in the store. */
+	peopleCount() {
+		return this.people ? this.people.count() : 0;
 	}
 
 	/** Where the shopper stands: { x, z, yaw, walking } (walking: on an automatic walk). */
@@ -1958,6 +2092,9 @@ class World {
 	}
 
 	destroy() {
+		if ( this.people ) {
+			this.people.clear();
+		}
 		this.savePose( true );
 		clearTimeout( this.poseTimer );
 		window.removeEventListener( 'pagehide', this.onPageHide );
@@ -2033,6 +2170,17 @@ window.AislezaWorld = {
 	registerFixture,
 	registerProductModels,
 	toUsdz, // A .glb as a USDZ Blob (AR Quick Look), for add-ons that offer "view in your room".
+	/**
+	 * Compare in 3D (store.js's compare window): items [ { info, image } ] on a table drawn on canvas, in
+	 * the open store's look (else opts.skin). Returns { update( items ), destroy() }, or null without WebGL.
+	 */
+	compareStage: ( canvas, items, opts ) => {
+		const o = opts || {};
+		const skin = live && ! live.destroyed ? live.skin : resolveSkin( o.skin || null );
+		return supported() ? compareStage( canvas, items || [], { skin, accent: o.accent, reducedMotion: o.reducedMotion } ) : null;
+	},
+	COMPARE_MAX,
+	PEOPLE_MAX,
 	helpers: HELPERS
 };
 

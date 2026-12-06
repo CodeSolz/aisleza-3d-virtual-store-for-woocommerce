@@ -764,16 +764,22 @@ export function buildStore( L, opts ) {
 		}
 	} );
 
-	/* Hanging aisle signs over each aisle entrance (and its back end), readable both ways. */
+	/* Hanging aisle signs over each aisle entrance (and its back end), readable both ways. An aisle
+	   with a logo (a seller's stall) gets it on its signs once the picture loads (main.js). */
+	const aisleSigns = [];
 	opts.sections.forEach( ( section, i ) => {
 		const x = L.aisleX( i );
 		const c = signCanvas( S, i + 1, section.label, section.accent || accent );
+		const faces = [];
 		[ -L.d1 + 0.6, -L.d2 - 0.6 ].forEach( ( z ) => {
 			batch.box( M.green, 2.3, 0.58, 0.04, x, 2.95, z );
-			g.add( texturedPlane( 2.3, 0.575, c, x, 2.95, z + 0.021, 0 ) );
-			g.add( texturedPlane( 2.3, 0.575, c, x, 2.95, z - 0.021, Math.PI ) );
+			faces.push( texturedPlane( 2.3, 0.575, c, x, 2.95, z + 0.021, 0 ), texturedPlane( 2.3, 0.575, c, x, 2.95, z - 0.021, Math.PI ) );
 			[ -0.9, 0.9 ].forEach( ( o ) => batch.box( M.black, 0.012, SLATS - 3.24, 0.012, x + o, ( SLATS + 3.24 ) / 2, z ) );
 		} );
+		faces.forEach( ( f ) => g.add( f ) );
+		if ( 'string' === typeof section.logo && section.logo ) {
+			aisleSigns.push( { index: i, logo: section.logo, label: section.label, accent: section.accent || accent, faces } );
+		}
 	} );
 
 	/* Checkout lanes near the exit. */
@@ -806,7 +812,7 @@ export function buildStore( L, opts ) {
 	[ -1, 1 ].forEach( ( o ) => batch.box( M.black, 0.012, SLATS - 2.85, 0.012, L.laneX + o, ( SLATS + 2.85 ) / 2, -L.counterD[ 0 ] + 0.59 ) );
 
 	batch.flush( g );
-	return { group: g, obstacles, floor, counters, doorSign, displays, clickables };
+	return { group: g, obstacles, floor, counters, doorSign, aisleSigns, displays, clickables };
 }
 
 export { inkOn };

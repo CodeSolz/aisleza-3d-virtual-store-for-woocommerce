@@ -65,6 +65,7 @@ final class Plugin {
 			'rest_api_init',
 			static function () use ( $integrations ) {
 				( new ProductContextController( $integrations ) )->register_routes();
+				\Aisleza\Rest\People::register_routes();
 			}
 		);
 

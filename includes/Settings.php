@@ -60,6 +60,7 @@ final class Settings {
 			'entry_link'    => 'none',
 			'product_link'  => false,
 			'open_size'     => 'page',
+			'people'        => true,
 		);
 	}
 
@@ -137,6 +138,7 @@ final class Settings {
 		$out['entry_link']    = in_array( $raw['entry_link'] ?? '', self::ENTRY_LINKS, true ) ? (string) $raw['entry_link'] : 'none';
 		$out['product_link']  = ! empty( $raw['product_link'] );
 		$out['open_size']     = in_array( $raw['open_size'] ?? '', self::OPEN_SIZES, true ) ? (string) $raw['open_size'] : 'page';
+		$out['people']        = ! array_key_exists( 'people', $raw ) || ! empty( $raw['people'] ); // On unless switched off (older saves have no key).
 		$out['sections']      = isset( $raw['sections'] ) && is_array( $raw['sections'] ) ? self::sections( $raw['sections'] ) : null;
 
 		return $out;

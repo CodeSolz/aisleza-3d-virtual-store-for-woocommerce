@@ -612,6 +612,13 @@ final class SettingsPage {
 					</td>
 				</tr>
 				<tr>
+					<th scope="row"><?php esc_html_e( 'Other shoppers', 'aisleza-3d-virtual-store-for-woocommerce' ); ?></th>
+					<td>
+						<label><input type="checkbox" name="people" value="1" <?php checked( (bool) $settings['people'] ); ?>> <?php esc_html_e( 'Show how many people are shopping in the store right now, and faint figures where they walk', 'aisleza-3d-virtual-store-for-woocommerce' ); ?></label>
+						<p class="description"><?php esc_html_e( 'Each shopper’s browser tells your own site where it stands in the store every few seconds. Nothing about who they are is kept, and a place is forgotten two minutes after they leave. Only real shoppers are counted.', 'aisleza-3d-virtual-store-for-woocommerce' ); ?></p>
+					</td>
+				</tr>
+				<tr>
 					<th scope="row"><label for="aisleza-name"><?php esc_html_e( 'Store name', 'aisleza-3d-virtual-store-for-woocommerce' ); ?></label></th>
 					<td><input type="text" id="aisleza-name" name="store_name" class="regular-text" maxlength="80" value="<?php echo esc_attr( (string) $settings['store_name'] ); ?>" placeholder="<?php echo esc_attr( wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ) ); ?>"></td>
 				</tr>
@@ -805,6 +812,7 @@ final class SettingsPage {
 				'show_empty'    => ! empty( $_POST['show_empty'] ),
 				'entry_link'    => isset( $_POST['entry_link'] ) ? sanitize_key( wp_unslash( $_POST['entry_link'] ) ) : 'none',
 				'product_link'  => ! empty( $_POST['product_link'] ),
+				'people'        => ! empty( $_POST['people'] ),
 				'open_size'     => isset( $_POST['open_size'] ) ? sanitize_key( wp_unslash( $_POST['open_size'] ) ) : 'page',
 				'sections'      => self::posted_sections( $raw_sections ),
 			)

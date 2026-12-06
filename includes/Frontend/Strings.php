@@ -123,6 +123,44 @@ final class Strings {
 			'keepShared'           => __( 'Save these to my list', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			'keptShared'           => __( 'Saved to your list.', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			'backToStore'          => __( 'Back to the store', 'aisleza-3d-virtual-store-for-woocommerce' ),
+
+			/* People shopping now */
+			'peopleOne'            => __( '1 other shopper here now', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			/* translators: %d: how many other shoppers are in the store (2 or more). */
+			'peopleMany'           => __( '%d other shoppers here now', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			/* translators: %d: how many other shoppers are in the store. */
+			'peopleMore'           => __( '%d+ other shoppers here now', 'aisleza-3d-virtual-store-for-woocommerce' ),
+
+			/* Compare (up to three products side by side) */
+			'compareAdd'           => __( 'Compare', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareOn'            => __( 'Comparing', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareTitle'         => __( 'Compare products', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			/* translators: %d: number of products being compared. */
+			'compareCount'         => __( 'Compare (%d)', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareClear'         => __( 'Clear the comparison', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareCleared'       => __( 'The comparison is empty.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			/* translators: %d: the most products that can be compared. */
+			'compareFull'          => __( 'You can compare up to %d products. Take one out to add another.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareFirst'         => __( 'Added to the comparison. Choose another product to compare it with.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			/* translators: 1: products being compared, 2: the most there can be. */
+			'compareAdded'         => __( 'Added to the comparison (%1$d of %2$d).', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareRemoved'       => __( 'Taken out of the comparison.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareEmpty'         => __( 'Nothing to compare yet. Press Compare in a product window to add it here.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareMore'          => __( 'Add another product to compare: press Compare in its product window.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareStage'         => __( 'The products side by side on a table. Drag or use the arrow keys to turn it.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			/* translators: %s: product name. */
+			'compareRemove'        => __( 'Take %s out of the comparison', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareTakeOut'       => __( 'Remove', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'comparePrice'         => __( 'Price', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareRating'        => __( 'Rating', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareStock'         => __( 'Availability', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareAbout'         => __( 'About', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareLowest'        => __( 'Lowest price', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareTopRated'      => __( 'Best rated', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareInTrolley'     => __( 'In your trolley', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			/* translators: %s: average rating, such as 4.5. */
+			'compareStars'         => __( '%s stars', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			'compareEmptyVr'       => __( 'Nothing to compare yet. Point at a product and choose Compare.', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			'quantity'             => __( 'Quantity', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			'decrease'             => __( 'One fewer', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			'increase'             => __( 'One more', 'aisleza-3d-virtual-store-for-woocommerce' ),

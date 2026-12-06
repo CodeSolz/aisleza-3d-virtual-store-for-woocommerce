@@ -204,6 +204,7 @@ final class Shortcode {
 				'label'     => $provider->button_label(),
 			),
 			'i18n'        => Strings::all(),
+			'people'      => \Aisleza\Rest\People::config( (int) get_queried_object_id() ), // Other shoppers in this store (false: off).
 		);
 
 		/**
