@@ -141,7 +141,7 @@ final class Shortcode {
 		wp_enqueue_script( 'aisleza-store' );
 		wp_add_inline_script( 'aisleza-core', 'window.aislezaConfig = ' . wp_json_encode( $this->config() ) . ';', 'before' );
 
-		$layout = 'full' === Settings::get( 'layout' ) && PageTemplate::is_store_page() ? 'full' : 'theme';
+		$layout = PageTemplate::fills_window() ? 'full' : 'theme';
 
 		ob_start();
 		?>

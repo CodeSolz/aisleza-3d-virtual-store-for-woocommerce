@@ -2,10 +2,10 @@
 Contributors: codesolz, m.tuhin
 Tags: 3d, virtual store, showroom, virtual reality, vr
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Requires Plugins: woocommerce
-Stable tag: 1.1.7
+Stable tag: 1.1.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -191,36 +191,40 @@ Aisleza removes its settings. The page you created for the virtual store stays i
 
 == Changelog ==
 
-= 1.1.7 =
+= Version: 1.1.8 ( December 10, 2026 ) =
+* Fixed: Elementor can now open the store page while the layout is "Full window". Before, its editor kept loading. Customers still see the full-window store.
+* Improved: tested with WordPress 7.2.
+
+= Version: 1.1.7 ( December 7, 2026 ) =
 * Improved People shopping now with add-ons that draw a shopper themselves: a friend shopping together with the customer (Aisleza Pro's Shop together) is no longer also shown as a faint figure. New hook for add-ons: world.hidePerson() (see the integration contract).
 
-= 1.1.6 =
+= Version: 1.1.6 ( December 7, 2026 ) =
 * Added Compare in 3D: customers press "Compare" in a product window on up to three products, and "Compare (3)" over the store shows them side by side on a table in 3D, with price, rating, availability, attributes and description compared below, the lowest price marked and "Add to trolley" for each. In VR headsets too.
 * Added People shopping now: customers see how many other people are in the store ("3 other shoppers here now") and faint figures where they walk. Real visitors only; each browser tab sends your own site a random number and its place, forgotten two minutes after it leaves. Switch it off under Store view, "Other shoppers".
 * Improved: the 3D store waits for add-ons to finish loading, so their fixtures appear even when a customer reloads straight into the store.
 * Added hooks for add-ons: an "aisleza:product-stock" event, world.capture() for recording the store, aisles listing chosen products with a logo, and window.aislezaPeopleSend (see the integration contract).
 * Fixed: on phones the comparison's row labels are smaller, so "Availability" stays on one line.
 
-= 1.1.5 =
+= Version: 1.1.5 ( November 30, 2026 ) =
 * Added VR headset support: on Meta Quest, Apple Vision Pro and Android XR headsets, customers choose "Enter VR" and walk the store in virtual reality, in the headset's browser with no app. Point at the floor to move (or use the left stick), turn with the right stick, point at a product for its name and price and add simple products to the trolley. Checkout and products with options open on the normal page.
 * Added VR hooks for add-ons: their own panels and menu entries in VR (see the integration contract).
 
-= 1.1.4 =
+= Version: 1.1.4 ( November 27, 2026 ) =
 * Fixed: search results in the 3D store had no way back into the store (only the Regular shop link). They now show "Back to the store", also when nothing is found, and going back clears the search.
 
-= 1.1.3 =
+= Version: 1.1.3 ( November 27, 2026 ) =
 * Added free shipping progress in the trolley: "Add $X more for free shipping" with a progress bar, when the customer's shipping zone has free shipping above a minimum order amount. It follows WooCommerce's own free shipping rule.
 * Added star ratings and review counts in the product window (hidden for products without reviews, or when star ratings are turned off in WooCommerce).
 * Added "You may also like" in the trolley, from your products' cross-sells. Choosing one walks the customer to its shelf and opens it.
 * Added the Aisleza 3D Store block for the block editor. New store pages use it; the `[aisleza]` shortcode keeps working.
 * Added an "Upgrade To Premium" link on the Plugins screen and in the Aisleza menu (hidden when Aisleza Pro is active).
 
-= 1.1.2 =
+= Version: 1.1.2 ( November 26, 2026 ) =
 * Added saved products: a heart in the product window saves a product for later on the shopper's device (no account), "Saved products" in the store's drawer lists them, saved products show a heart on their shelf boxes, and "Share my list" gives a link that opens the list in the store.
 * Added lite mode: older phones and slow computers automatically get a lighter 3D store (smaller drawing size, fewer plants, photo boxes instead of 3D models); a store that still draws slowly switches to lite while the shopper walks and remembers it on that device. No setting needed.
 * Fixed: entering the store keeps the whole store in view on themes where the page jumped and cut off its top.
 
-= 1.1.1 =
+= Version: 1.1.1 ( November 26, 2026 ) =
 * Added links that open the 3D store at a product or an aisle: a product link walks the shopper to the product and opens it, an aisle link walks to that aisle.
 * Added "Share this product" in the product window (the phone's share sheet, or a copied link).
 * Added "Show me where it is" for search results in the walk-in store: it walks the shopper to the product's shelf.
@@ -228,12 +232,12 @@ Aisleza removes its settings. The page you created for the virtual store stays i
 * Added "New" and "Only N left" stickers on the shelves, from the product's date added (30 days) and WooCommerce's own low-stock count.
 * Added extension points for add-ons: a product window event, opening an open store at a product or aisle, and stores reaching add-ons that load after the store opened.
 
-= 1.1.0 =
+= Version: 1.1.0 ( November 20, 2026 ) =
 * Added shopper events that add-ons can use to track store entry, aisle visits, product views, cart additions and checkout navigation. The core plugin does not send these events anywhere; add-ons may process or send them.
 * Added support for add-ons to show GLB (.glb) 3D product models on shelves in place of image-based displays.
 * Both additions are optional and leave the existing store experience unchanged when no add-on uses them.
 
-= 1.0.0 =
+= Version: 1.0.0 ( November 19, 2026 ) =
 * Initial release.
 * Create a walk-through 3D store from WooCommerce product categories.
 * Browse products, select variations and add items to the existing WooCommerce cart.
@@ -241,6 +245,9 @@ Aisleza removes its settings. The page you created for the virtual store stays i
 * Includes shelf wall and list views, plus an optional WearGraph virtual try-on integration.
 
 == Upgrade Notice ==
+
+= 1.1.8 =
+Elementor can now open the store page with the Full window layout. Tested with WordPress 7.2.
 
 = 1.1.7 =
 A friend shopping together with a customer is no longer shown twice in the store.
