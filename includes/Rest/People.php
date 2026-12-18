@@ -42,6 +42,9 @@ final class People {
 	/** The most places one store keeps (above this, new ones are not added). */
 	public const ROOM_MAX = 300;
 
+	/** The most other stores counted along with the shopper's own. */
+	public const WITH_MAX = 12;
+
 	/** Store-plan coordinates are kept within this (metres). */
 	public const SPAN = 300;
 
@@ -108,6 +111,15 @@ final class People {
 					'z'    => array( 'type' => array( 'number', 'null' ) ),
 					'yaw'  => array( 'type' => array( 'number', 'null' ) ),
 					'left' => array( 'type' => 'boolean' ),
+					'with' => array( // Other stores of the same shop whose shoppers are counted too.
+						'type'     => 'array',
+						'default'  => array(),
+						'maxItems' => self::WITH_MAX,
+						'items'    => array(
+							'type'    => 'string',
+							'pattern' => '^[0-9]{1,20}$',
+						),
+					),
 				),
 			)
 		);
@@ -152,7 +164,9 @@ final class People {
 	}
 
 	/**
-	 * A shopper's place: { n: others in the store, people: [ { id, x, z, yaw } ] }.
+	 * A shopper's place: { n: others in the store, people: [ { id, x, z, yaw } ] }. With "with" (the rooms of the
+	 * shop's other stores, which an add-on can open on the same page) n counts their shoppers too; the figures are
+	 * only of the shopper's own store.
 	 *
 	 * @param \WP_REST_Request $request Request.
 	 */
@@ -210,7 +224,14 @@ final class People {
 		}
 		$since  = $now - self::FRESH;
 		$others = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE room = %s AND seen >= %d AND id <> %s', $table, $room, $since, $id ) );
-		$rows   = $wpdb->get_results( $wpdb->prepare( 'SELECT id, x, z, yaw FROM %i WHERE room = %s AND seen >= %d AND id <> %s AND x IS NOT NULL ORDER BY seen DESC LIMIT %d', $table, $room, $since, $id, self::SHOWN ), ARRAY_A );
+		$with   = array_diff( array_map( 'strval', (array) $request->get_param( 'with' ) ), array( $room ) );
+		if ( $with ) {
+			// A handful of rows at most: one per store with shoppers in it now.
+			foreach ( (array) $wpdb->get_results( $wpdb->prepare( 'SELECT room, COUNT(*) AS n FROM %i WHERE seen >= %d AND id <> %s GROUP BY room', $table, $since, $id ), ARRAY_A ) as $r ) {
+				$others += in_array( (string) $r['room'], $with, true ) ? (int) $r['n'] : 0;
+			}
+		}
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, x, z, yaw FROM %i WHERE room = %s AND seen >= %d AND id <> %s AND x IS NOT NULL ORDER BY seen DESC LIMIT %d', $table, $room, $since, $id, self::SHOWN ), ARRAY_A );
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery
 		$people = array();
 		foreach ( (array) $rows as $r ) {

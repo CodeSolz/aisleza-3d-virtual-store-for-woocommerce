@@ -32,8 +32,10 @@ import {
 } from 'three';
 import { CSS3DRenderer } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { StoreRoom } from './room.js';
-import { buildStore, HELPERS, layout, SHELF } from './scene.js';
+import { Batch, buildSteps, buildStore, HELPERS, layout, SHELF } from './scene.js';
+import { firstDraw, free, heldBy, keepShaders, nextFrame, sendPictures, slices, storeHandle } from './change.js';
 import { registerFixture } from './fixtures.js';
+import { interlude } from './interlude.js';
 import { liteReason, rememberSlow } from './lite.js';
 import { compareStage, COMPARE_MAX } from './compare.js';
 import { People, PEOPLE_MAX } from './people.js';
@@ -55,6 +57,7 @@ const BODY_R = 0.3;
 const PIXELS = 3.2e6; // Most device pixels drawn per frame (desktop): about 2400 × 1350.
 const PIXELS_PHONE = 1.6e6;
 const PIXELS_LITE = 0.9e6; // Lite mode (lite.js): about 1270 × 710.
+const STOCK_WAIT = 2500; // Milliseconds a new store waits for the aisles near the shopper before it shows (replace).
 const LITE_AFTER = 3; // Slow judgements in a row at the lowest sharpness before the store turns lite.
 // The trolley's footprint, pivoting at the handle in the shopper's hands: how far ahead the basket
 // centre rides (REACH, pulled in to REACH_MIN beside shelving), how far it may angle away from
@@ -132,11 +135,8 @@ function angleTo( from, to ) {
 class World {
 	constructor( container, opts ) {
 		this.box = container;
-		this.o = opts;
 		this.t = opts.i18n;
-		this.skin = resolveSkin( opts.skin );
-		this.sections = opts.sections;
-		this.L = layout( this.sections.length, opts.maxCount );
+		this.take( opts );
 		this.keys = new Set();
 		this.auto = null;
 		this.drag = null;
@@ -144,14 +144,13 @@ class World {
 		this.dirty = true;
 		this.raf = 0;
 		this.place = undefined;
-		this.products = new Map();
-		this.loaded = {};
 		this.bumpT = 0;
 		this.lastAisleCheck = 0;
 		// Lite mode (lite.js): a lighter store on weak devices, chosen before it is built.
 		this.liteWhy = liteReason();
 		this.lite = !! this.liteWhy;
 		this.liteFns = [];
+		this.empty();
 
 		this.buildDom();
 		this.buildScene();
@@ -168,6 +167,30 @@ class World {
 		this.updatePlace( true );
 		this.manageAisles( true );
 		this.request();
+	}
+
+	/** The store these options describe: its aisles, look and shape. */
+	take( opts ) {
+		this.o = opts;
+		this.skin = resolveSkin( opts.skin );
+		this.sections = opts.sections;
+		this.L = layout( this.sections.length, opts.maxCount, opts.building );
+	}
+
+	/** Nothing in the store yet: what it stocks and what add-ons bring to it start afresh. */
+	empty() {
+		this.handle = storeHandle( this ); // The store as add-ons hold it, until it is taken down.
+		this.products = new Map();
+		this.loaded = {};
+		this.obstacles = [];
+		this.counters = [];
+		this.clickables = []; // Add-on fixtures' clickable parts.
+		this.sightBoxes = null;
+		this.htmlLayers = []; // Add-on HTML over the store (addHtml).
+		this.lobbyEntries = []; // Add-on entries in the keyboard list between the aisles (addListEntry).
+		this.destroyers = []; // Add-on clean-ups (onDestroy).
+		this.tickers = []; // Add-on functions run every frame (addTicker).
+		this.extras = []; // Add-on objects in the store (addObject), with their click handlers.
 	}
 
 	/* ---------------------------------------------------------------- DOM */
@@ -226,6 +249,7 @@ class World {
 		const lite = this.lite;
 		// Phones and lite mode: no antialiasing, so thin repeated geometry is drawn as pictures.
 		const mobile = lite || this.coarse || Math.min( window.innerWidth, window.innerHeight ) < 640;
+		this.mobile = mobile;
 		this.renderer = new WebGLRenderer( { canvas: this.canvas, antialias: ! mobile, powerPreference: 'default' } );
 		// Sharpness within a pixel budget: a full-screen store on a large or high-density screen
 		// draws at most PIXELS device pixels a frame (and lowers that further, in steps, when frames
@@ -237,63 +261,25 @@ class World {
 		this.renderer.outputColorSpace = SRGBColorSpace;
 		// Neutral tone mapping keeps product photos true to colour while the warm lights glow.
 		this.renderer.toneMapping = NeutralToneMapping;
-		const light = this.skin.lighting;
-		this.renderer.toneMappingExposure = light.exposure;
 
-		this.scene = new Scene();
-		this.scene.background = new Color( light.background );
-		this.scene.fog = new Fog( light.background, light.fogNear, light.fogFar );
 		// A soft studio environment gives the stone, wood, chrome and glass their sheen (no shadow maps). Lite
 		// mode keeps it: without it metal turns dark and the store looks cheap, for little gain.
 		this.envMap = this.studio( this.renderer );
-		this.scene.environment = this.envMap;
-		this.scene.environmentIntensity = light.environment;
-		this.scene.add( new HemisphereLight( light.sky, light.ground, light.hemisphere ) );
-		this.scene.add( new AmbientLight( light.ambient, light.ambientIntensity ) );
-		const sun = new DirectionalLight( light.sun, light.sunIntensity );
-		sun.position.set( -6, 10, 4 );
-		this.scene.add( sun );
+		this.scene = this.litScene( this.envMap, true );
 
 		// The trolley's renderer and scene: the same lights and tone, transparent around the trolley.
 		this.trolleyRenderer = new WebGLRenderer( { canvas: this.trolleyCanvas, alpha: true, antialias: ! mobile, powerPreference: 'default' } );
 		this.trolleyRenderer.setPixelRatio( this.renderer.getPixelRatio() );
 		this.trolleyRenderer.outputColorSpace = SRGBColorSpace;
 		this.trolleyRenderer.toneMapping = NeutralToneMapping;
-		this.trolleyRenderer.toneMappingExposure = light.exposure;
 		this.trolleyRenderer.setClearColor( 0x000000, 0 );
-		this.trolleyScene = new Scene();
 		// Its own reflections (a canvas cannot borrow another canvas's textures).
 		this.trolleyEnv = this.studio( this.trolleyRenderer );
-		this.trolleyScene.environment = this.trolleyEnv;
-		this.trolleyScene.environmentIntensity = light.environment;
-		this.trolleyScene.add( new HemisphereLight( light.sky, light.ground, light.hemisphere ) );
-		this.trolleyScene.add( new AmbientLight( light.ambient, light.ambientIntensity ) );
-		const trolleySun = new DirectionalLight( light.sun, light.sunIntensity );
-		trolleySun.position.set( -6, 10, 4 );
-		this.trolleyScene.add( trolleySun );
 		this.trolleyRig = new Object3D(); // Follows the shopper's body each frame.
-		this.trolleyScene.add( this.trolleyRig );
+		this.lightTrolley();
 
-		const built = buildStore( this.L, {
-			mobile, // No antialiasing here, so thin repeated geometry is drawn as pictures instead.
-			lite, // Fewer leaf cards (each one is drawn through its transparent parts).
-			accent: this.o.accent,
-			skin: this.skin,
-			storeName: this.o.storeName,
-			sections: this.sections,
-			config: this.o.config && typeof this.o.config === 'object' ? this.o.config : {}, // For add-on fixtures.
-			store: this, // Fixtures' click handlers act on this store.
-			changed: () => this.request(),
-			labels: { checkout: this.t.checkoutLamp }
-		} );
-		this.scene.add( built.group );
-		this.obstacles = built.obstacles;
-		this.floor = built.floor;
-		this.counters = built.counters;
-		this.clickables = built.clickables; // Add-on fixtures' clickable parts.
-		this.htmlLayers = []; // Add-on HTML over the store (addHtml).
-		this.lobbyEntries = []; // Add-on entries in the keyboard list between the aisles (addListEntry).
-		this.destroyers = []; // Add-on clean-ups (onDestroy).
+		const built = buildStore( this.L, this.buildOptions() );
+		this.adopt( built );
 
 		this.body = new Object3D();
 		this.scene.add( this.body );
@@ -309,9 +295,76 @@ class World {
 		this.trolleyOnTop = false;
 		this.rig = { eye: EYE, back: 0, pitch: -0.26, trolley: true };
 		this.pose = { swivel: 0, reach: REACH }; // Where the trolley is drawn (eases towards the target).
-		this.tickers = []; // Add-on functions run every frame (addTicker).
-		this.extras = []; // Add-on objects in the store (addObject), with their click handlers.
 		this.poseTarget = { swivel: 0, reach: REACH };
+		this.furnish( built );
+		this.warmShaders();
+		this.ray = new Raycaster();
+		this.ray.far = 40;
+		this.pointer = new Vector2();
+	}
+
+	/**
+	 * A new empty scene in the skin's light, with these reflections (the two renderers each have their
+	 * own). The store's scene also gets the skin's background and fog.
+	 */
+	litScene( reflections, store ) {
+		const light = this.skin.lighting;
+		const scene = new Scene();
+		if ( store ) {
+			this.renderer.toneMappingExposure = light.exposure;
+			scene.background = new Color( light.background );
+			scene.fog = new Fog( light.background, light.fogNear, light.fogFar );
+		}
+		scene.environment = reflections;
+		scene.environmentIntensity = light.environment;
+		scene.add( new HemisphereLight( light.sky, light.ground, light.hemisphere ) );
+		scene.add( new AmbientLight( light.ambient, light.ambientIntensity ) );
+		const sun = new DirectionalLight( light.sun, light.sunIntensity );
+		sun.position.set( -6, 10, 4 );
+		scene.add( sun );
+		return scene;
+	}
+
+	/** The trolley's own canvas in the skin's light. */
+	lightTrolley() {
+		this.trolleyRenderer.toneMappingExposure = this.skin.lighting.exposure;
+		this.trolleyScene = this.litScene( this.trolleyEnv, false );
+		this.trolleyScene.add( this.trolleyRig );
+	}
+
+	/** What the building is made from (scene.js). */
+	buildOptions() {
+		return {
+			mobile: this.mobile, // No antialiasing here, so thin repeated geometry is drawn as pictures instead.
+			lite: this.lite, // Fewer leaf cards (each one is drawn through its transparent parts).
+			accent: this.o.accent,
+			skin: this.skin,
+			storeName: this.o.storeName,
+			sections: this.sections,
+			config: this.o.config && typeof this.o.config === 'object' ? this.o.config : {}, // For add-on fixtures.
+			store: this.handle.world, // Fixtures' click handlers act on this store.
+			changed: () => this.request(),
+			labels: { checkout: this.t.checkoutLamp }
+		};
+	}
+
+	/** Put a built store (scene.js) in the scene, with what it blocks and what can be clicked. */
+	adopt( built ) {
+		this.scene.add( built.group );
+		this.obstacles = built.obstacles;
+		// What a click or pointer can land on: the floor (a side room's too) and the wall before that room.
+		this.ground = [];
+		built.group.traverse( ( o ) => {
+			if ( o.userData.floor || o.userData.pickStop ) {
+				this.ground.push( o );
+			}
+		} );
+		this.counters = built.counters;
+		this.clickables = built.clickables;
+	}
+
+	/** Its logos, its shelves and the add-on fixtures' displays. */
+	furnish( built ) {
 		this.showLogo( built.doorSign );
 		this.showAisleLogos( built.aisleSigns );
 
@@ -322,10 +375,235 @@ class World {
 			changed: () => this.request()
 		} );
 		this.stockDisplays( built.displays );
-		this.warmShaders();
-		this.ray = new Raycaster();
-		this.ray.far = 40;
-		this.pointer = new Vector2();
+	}
+
+	/* --------------------------------------------------- Changing the store */
+
+	/**
+	 * Change the store in place: another set of aisles, another look, another shape, or all of them. next
+	 * holds the options that change (as for AislezaWorld.create); the rest stay. The page, the drawing
+	 * canvases, the trolley with what is in it and a VR session all stay; the building, the shelves and
+	 * what add-ons put in the store are made again. Add-ons get their onDestroy clean-ups, then onCreate,
+	 * as when the page builds a new store.
+	 *
+	 * how.pose: where the shopper then stands, { x, z, yaw, pitch } (getView); the entrance when it is left
+	 * out, or isn't clear in the new store.
+	 *
+	 * how.show: what an add-on shows meanwhile (interlude.js); the new store appears when that has ended.
+	 *
+	 * how.note: a line to read meanwhile in a headset, where the store fades to dark and back.
+	 *
+	 * The old store goes first, so only one is ever in memory; its last picture stays on the screen until
+	 * the new one is drawn (a headset is dark meanwhile). Resolves to true once
+	 * the new store is on the screen; to false when the store was closed, a recording runs, or a newer
+	 * change took this one's place while it waited. Rejects when the new store can't be built: then the
+	 * page should close this one.
+	 */
+	replace( next, how ) {
+		if ( this.destroyed || this.capturing ) {
+			return Promise.resolve( false );
+		}
+		const job = { next: Object.assign( {}, next ), how: how || {} };
+		const done = new Promise( ( resolve, reject ) => Object.assign( job, { resolve, reject } ) );
+		if ( ! this.replacing ) {
+			this.runReplace( job );
+			return done;
+		}
+		// One at a time. The newest waits its turn and carries what the one it takes over would have changed.
+		if ( this.nextReplace ) {
+			job.next = Object.assign( {}, this.nextReplace.next, job.next );
+			this.nextReplace.resolve( false );
+		}
+		this.nextReplace = job;
+		return done;
+	}
+
+	async runReplace( job ) {
+		this.replacing = job;
+		let error = null;
+		try {
+			await this.change( job );
+		} catch ( e ) {
+			error = e;
+		}
+		if ( job.show ) {
+			await job.show.finish( true ); // Still playing when the change broke off.
+		}
+		this.replacing = null;
+		const waiting = this.nextReplace;
+		this.nextReplace = null;
+		if ( this.destroyed ) {
+			job.resolve( false );
+			if ( waiting ) {
+				waiting.resolve( false );
+			}
+			return;
+		}
+		if ( waiting ) {
+			// Straight on to the newer one; this one is only shown for a moment, or not at all.
+			job.resolve( ! error );
+			this.runReplace( waiting );
+			return;
+		}
+		this.vr.fade( 0 );
+		if ( error ) {
+			job.reject( error );
+			return;
+		}
+		this.resize(); // The window may have changed meanwhile; this also asks for a frame.
+		await nextFrame( this );
+		await nextFrame( this );
+		job.resolve( ! this.destroyed );
+	}
+
+	/** The change itself: take the old store down, build the new one in parts, stock it, show it. */
+	async change( job ) {
+		const { next, how } = job;
+		const work = slices( this );
+		const before = this.o;
+		if ( this.vr.active ) {
+			await this.vr.fade( 1 ); // Never a jump from one store into another.
+			if ( this.destroyed ) {
+				return;
+			}
+		}
+		this.savePose( true );
+		clearTimeout( this.poseTimer );
+		this.poseTimer = 0;
+		this.savedPoseKey = null;
+		const show = job.show = interlude( this, how.show, Batch );
+		this.closeStore();
+		if ( show ) {
+			show.run();
+		}
+
+		this.take( Object.assign( {}, before, next ) );
+		this.empty();
+		this.place = undefined;
+		this.scene = this.litScene( this.envMap, true );
+		this.lightTrolley();
+		// The shopper and trolley wait in an empty room in the new light: all a headset draws meanwhile.
+		this.waiting = this.litScene( this.envMap, true );
+		this.waiting.add( this.body );
+		this.vr.moveTo( this.waiting );
+		this.vr.note( how.note );
+		if ( this.o.storeName !== before.storeName || this.o.accent !== before.accent || this.o.logo !== before.logo ) {
+			brandTrolley( this.trolley, this.o.accent, this.o.storeName );
+		}
+		await nextFrame( this );
+
+		const steps = buildSteps( this.L, this.buildOptions() );
+		let step = { done: false };
+		while ( ! step.done ) {
+			if ( this.destroyed ) {
+				return;
+			}
+			step = steps.next();
+			await work.rest();
+		}
+		if ( this.destroyed ) {
+			return;
+		}
+		this.adopt( step.value );
+		this.furnish( step.value );
+		this.building = false;
+
+		// The shopper arrives, and the aisles around them are stocked before anyone looks.
+		this.auto = null;
+		this.trolleyStuck = false;
+		this.bodyInSolid = false;
+		this.body.position.set( this.L.start.x, 0, -this.L.start.d );
+		this.body.rotation.y = this.L.start.yaw;
+		this.setRig( {} );
+		this.restoredPitch = undefined;
+		this.restorePose( how.pose ? Object.assign( { layout: this.layoutKey() }, how.pose ) : null );
+		this.vr.note( how.note );
+		this.updatePlace( true );
+		this.manageAisles( true );
+		const until = performance.now() + STOCK_WAIT;
+		while ( ! this.destroyed && performance.now() < until && Object.keys( this.loaded ).some( ( i ) => 'loading' === this.loaded[ i ] ) ) {
+			await nextFrame( this );
+		}
+
+		// Everything the first picture needs, ready on the graphics chip.
+		await this.prepare( this.scene );
+		await sendPictures( this, work );
+		await firstDraw( this, work );
+		if ( show ) {
+			await show.finish();
+		}
+		if ( this.destroyed ) {
+			return;
+		}
+		if ( ! this.vr.active ) {
+			this.warmShaders(); // What the aisles further in will need.
+		}
+		welcome( this );
+		this.scene.add( this.body );
+		this.vr.moveTo( this.scene );
+		this.waiting = null;
+		this.settleTrolley();
+		this.drawnMap = false;
+		this.last = performance.now();
+	}
+
+	/** Take the store down and free what it held. The canvases, the trolley and the shopper stay. */
+	closeStore() {
+		cancelAnimationFrame( this.raf );
+		this.raf = 0;
+		this.building = true; // No store to walk in or to stock until the next one stands.
+		this.auto = null;
+		this.drag = null;
+		this.keys.clear();
+		this.hoverAt = null;
+		this.mouseAt = null;
+		this.hoverAddon = null;
+		this.tip.hidden = true;
+		if ( this.trolleyOnTop ) {
+			this.trolleyOnTop = false;
+			this.body.add( this.trolley );
+		}
+		this.trolleyOverlaps = false;
+		this.body.removeFromParent();
+		this.vr.moveTo( null );
+		const onTop = this.extras.filter( ( x ) => x.drawnOnTop ).map( ( x ) => x.object );
+		const held = heldBy( [ this.scene ].concat( onTop ) );
+		const listed = this.lobbyEntries.length;
+		keepShaders( this.renderer, held );
+		this.endStore();
+		if ( this.warm ) {
+			this.warm.free();
+			this.warm = null;
+		}
+		this.htmlLayers.forEach( ( h ) => h.object.element && h.object.element.remove() );
+		this.cssScene.clear();
+		onTop.forEach( ( o ) => o.removeFromParent() );
+		free( held );
+		this.scene.clear();
+		// three.js keeps a drawing list of every scene it has drawn, and through it the whole old store.
+		this.renderer.renderLists.dispose();
+		this.trolleyRenderer.renderLists.dispose();
+		if ( listed && this.o.onListChange ) {
+			this.lobbyEntries = [];
+			this.o.onListChange();
+		}
+	}
+
+	/** The store ends: other shoppers' figures go, add-ons clean up and the shelves are emptied. */
+	endStore() {
+		if ( this.people ) {
+			this.people.clear();
+		}
+		this.handle.end();
+		this.destroyers.splice( 0 ).forEach( ( fn ) => {
+			try {
+				fn();
+			} catch ( error ) {
+				console.warn( 'Aisleza: an add-on clean-up failed.', error ); // eslint-disable-line no-console
+			}
+		} );
+		Object.keys( this.shelves.aisles ).forEach( ( i ) => this.shelves.release( i ) );
+		Object.keys( this.shelves.displays ).forEach( ( k ) => this.shelves.releaseDisplay( k ) );
 	}
 
 	/** Stock the add-on fixtures' product displays (all at once: a few products each). */
@@ -335,8 +613,9 @@ class World {
 		if ( ! ids.length || ! this.o.loadProducts ) {
 			return;
 		}
+		const scene = this.scene;
 		this.o.loadProducts( ids ).then( ( products ) => {
-			if ( this.destroyed ) {
+			if ( this.destroyed || this.scene !== scene ) {
 				return;
 			}
 			const byId = new Map( products.map( ( p ) => [ p.id, p ] ) );
@@ -376,7 +655,7 @@ class World {
 		window.addEventListener( 'blur', this.onWindowBlur );
 
 		c.addEventListener( 'pointerdown', ( e ) => {
-			if ( this.o.blocked() ) {
+			if ( this.o.blocked() || this.replacing ) {
 				return;
 			}
 			c.setPointerCapture( e.pointerId );
@@ -429,7 +708,7 @@ class World {
 		this.map.addEventListener( 'click', ( e ) => {
 			const r = this.map.getBoundingClientRect();
 			const s = this.mapScale;
-			const x = this.L.xMin + ( e.clientX - r.left ) / s;
+			const x = this.L.xLeft + ( e.clientX - r.left ) / s;
 			const d = ( e.clientY - r.top ) / s;
 			const i = this.aisleAt( x, d );
 			if ( i >= 0 ) {
@@ -502,6 +781,9 @@ class World {
 	/* ------------------------------------------------------------ Picking */
 
 	pick( clientX, clientY ) {
+		if ( this.replacing ) {
+			return null; // The picture on the screen is the old store's.
+		}
 		const r = this.canvas.getBoundingClientRect();
 		this.pointer.set( ( ( clientX - r.left ) / r.width ) * 2 - 1, -( ( clientY - r.top ) / r.height ) * 2 + 1 );
 		this.ray.setFromCamera( this.pointer, this.camera );
@@ -511,7 +793,7 @@ class World {
 
 	/** Everything a click or a VR pointer can choose: the floor, products, counters, add-on objects. */
 	pickTargets() {
-		const targets = [ this.floor ];
+		const targets = this.ground.slice();
 		targets.push.apply( targets, this.shelves.pickables() );
 		targets.push.apply( targets, this.clickables );
 		this.counters.forEach( ( c ) => targets.push.apply( targets, c.children ) );
@@ -542,6 +824,9 @@ class World {
 
 	/** Enter/Space: act on whatever is in the middle of the view (or the product just beside it). */
 	interactAhead() {
+		if ( this.replacing ) {
+			return;
+		}
 		const r = this.canvas.getBoundingClientRect();
 		const cx = r.left + r.width / 2;
 		const cy = r.top + r.height / 2;
@@ -615,7 +900,7 @@ class World {
 	blockedAt( x, z, yaw ) {
 		const L = this.L;
 		const r = BODY_R;
-		if ( x < L.xMin + r || x > L.xMax - r || z > -0.5 - r || z < -L.dBack + r ) {
+		if ( x < L.xLeft + r || x > L.xMax - r || z > -0.5 - r || z < -L.dBack + r ) {
 			return true;
 		}
 		const hit = this.obstacles.some( ( o ) => {
@@ -627,8 +912,9 @@ class World {
 		// touching them (it floated in): then they can still move away.
 		const solid = ! this.bodyInSolid && this.bodyHitsSolid( x, z );
 		// A trolley with no room where the shopper already stands (just taken back beside a shelf)
-		// never traps them: they can walk away until it fits again.
-		return hit || solid || ( this.rig.trolley && ! this.trolleyStuck && ! this.trolleyPoseAt( x, z, yaw ) );
+		// never traps them: they can walk away until it fits again. Nor does one end a guided walk.
+		const loose = this.trolleyStuck || ( this.auto && this.auto.squeeze );
+		return hit || solid || ( this.rig.trolley && ! loose && ! this.trolleyPoseAt( x, z, yaw ) );
 	}
 
 	/**
@@ -655,7 +941,7 @@ class World {
 		for ( const [ a, b ] of [ [ 1, 1 ], [ 1, -1 ], [ -1, 1 ], [ -1, -1 ] ] ) {
 			const px = cx + ux * hl * a - uz * hw * b;
 			const pz = cz + uz * hl * a + ux * hw * b;
-			if ( px < L.xMin + 0.05 || px > L.xMax - 0.05 || pz > -0.05 || pz < -L.dBack + 0.05 ) {
+			if ( px < L.xLeft + 0.05 || px > L.xMax - 0.05 || pz > -0.05 || pz < -L.dBack + 0.05 ) {
 				return false;
 			}
 		}
@@ -832,6 +1118,13 @@ class World {
 	route( x, z ) {
 		const L = this.L;
 		const p = this.body.position;
+		const here = p.x < L.xMin;
+		if ( L.side && here !== x < L.xMin ) {
+			// Into or out of the side room: along the front cross-aisle, through the middle of its opening.
+			const gate = [ L.xMin + 1.1, -( L.side.from + L.side.to ) / 2 ];
+			const way = [ ...this.toFront( here ? { x, z } : p, gate[ 0 ] ), gate ];
+			return [ ...( here ? way.reverse() : way ), [ x, z ] ];
+		}
 		const from = this.aisleAt( p.x, -p.z );
 		const to = this.aisleAt( x, -z );
 		const pts = [];
@@ -853,7 +1146,31 @@ class World {
 		return pts;
 	}
 
+	/** Waypoints from a place in the store to the front cross-aisle and along it to x = gx. */
+	toFront( p, gx ) {
+		const L = this.L;
+		const d = -p.z;
+		if ( d < L.d1 && Math.abs( p.x - gx ) < 2.5 ) {
+			return []; // Right in front of it.
+		}
+		const pts = [];
+		let x = p.x;
+		if ( d > L.d2 ) {
+			// Behind the shelves: through the nearest aisle.
+			x = L.n ? L.aisleX( Math.max( 0, Math.min( L.n - 1, Math.floor( p.x / SHELF.pitch ) ) ) ) : x;
+			pts.push( [ x, -L.dBackCross ] );
+		}
+		if ( Math.abs( d - L.dCross ) > 1.2 ) { // Else on it already: no small step that turns the trolley into a counter.
+			pts.push( [ x, -L.dCross ] );
+		}
+		pts.push( [ gx, -L.dCross ] );
+		return pts;
+	}
+
 	walkTo( x, z, yaw ) {
+		if ( this.building ) {
+			return;
+		}
 		const pts = this.route( x, z );
 		// In a VR headset a guided walk jumps there instead: being moved smoothly makes people unwell.
 		if ( this.o.reducedMotion() || ( this.vr && this.vr.active ) ) {
@@ -941,6 +1258,12 @@ class World {
 
 		if ( this.auto ) {
 			active = true;
+			if ( this.auto.stuck > 0.2 && ! this.auto.squeeze ) {
+				// The trolley caught on something (a promo table before the aisles): the rest of this walk only
+				// the shopper needs room.
+				this.auto.squeeze = true;
+				this.auto.stuck = 0;
+			}
 			const p = this.body.position;
 			const [ tx, tz ] = this.auto.pts[ 0 ];
 			const dist = Math.hypot( tx - p.x, tz - p.z );
@@ -1016,6 +1339,9 @@ class World {
 	}
 
 	afterMove( force ) {
+		if ( this.building ) {
+			return;
+		}
 		this.fitRig();
 		this.settleTrolley();
 		this.updatePlace( force );
@@ -1036,7 +1362,7 @@ class World {
 		}
 		if ( force || place !== this.place ) {
 			this.place = place;
-			this.where.textContent = 'counter' === place ? this.t.checkoutCounter : ( null === place ? this.t.lobby : this.t.aisleN.replace( '%1$d', place + 1 ).replace( '%2$s', this.sections[ place ].label ) );
+			this.where.textContent = 'counter' === place ? this.t.checkoutCounter : ( null === place ? this.o.lobby || this.t.lobby : this.t.aisleN.replace( '%1$d', place + 1 ).replace( '%2$s', this.sections[ place ].label ) );
 			this.o.onPlace( place );
 		}
 	}
@@ -1170,10 +1496,15 @@ class World {
 	 * store while the browser compiles them.
 	 */
 	warmShaders() {
+		const scene = this.scene;
 		const w = this.shelves.warmup( this.o.accent );
 		w.group.position.y = -60; // Below the floor: out of every view.
 		this.scene.add( w.group );
 		this.prepare( w.group ).then( () => {
+			if ( this.destroyed || this.scene !== scene ) {
+				w.free(); // The store changed meanwhile.
+				return;
+			}
 			// Compiled is not enough: browsers (ANGLE on Windows) finish a shader on its first real
 			// draw. Draw them down there (never culled, never seen), two objects a frame so no frame
 			// takes long, then let go.
@@ -1217,8 +1548,12 @@ class World {
 
 	/** Stock the aisles near the shopper, release the far ones. */
 	manageAisles() {
+		if ( this.building ) {
+			return;
+		}
 		const p = this.body.position;
 		const L = this.L;
+		const loaded = this.loaded; // This store's: an answer for another store (replace) is dropped.
 		for ( let i = 0; i < L.n; i++ ) {
 			const ax = L.aisleX( i );
 			const dz = Math.max( 0, Math.max( L.d1 - -p.z, -p.z - L.d2 ) );
@@ -1227,7 +1562,7 @@ class World {
 			if ( dist < 15 && ! state ) {
 				this.loaded[ i ] = 'loading';
 				this.o.loadAisle( i ).then( ( products ) => {
-					if ( 'loading' !== this.loaded[ i ] ) {
+					if ( loaded !== this.loaded || 'loading' !== loaded[ i ] ) {
 						return;
 					}
 					products.forEach( ( pr ) => this.products.set( pr.id, pr ) );
@@ -1236,7 +1571,7 @@ class World {
 					this.loaded[ i ] = 'ready';
 					this.request();
 				}, () => {
-					delete this.loaded[ i ]; // Try again on the next approach.
+					delete loaded[ i ]; // Try again on the next approach.
 				} );
 			} else if ( dist > 32 && state ) {
 				const g = this.shelves.release( i );
@@ -1253,11 +1588,11 @@ class World {
 	drawMap() {
 		const L = this.L;
 		const w = 176;
-		const s = w / ( L.xMax - L.xMin );
+		const s = w / ( L.xMax - L.xLeft );
 		const h = Math.round( L.dBack * s );
 		this.mapScale = s;
 		const dpr = window.devicePixelRatio || 1;
-		if ( this.map.width !== Math.round( w * dpr ) ) {
+		if ( this.map.width !== Math.round( w * dpr ) || this.map.height !== Math.round( h * dpr ) ) {
 			this.map.width = Math.round( w * dpr );
 			this.map.height = Math.round( h * dpr );
 			this.map.style.width = w + 'px';
@@ -1267,8 +1602,11 @@ class World {
 		ctx.setTransform( dpr, 0, 0, dpr, 0, 0 );
 		ctx.clearRect( 0, 0, w, h );
 		ctx.fillStyle = 'rgba(255,255,255,.92)';
-		ctx.fillRect( 0, 0, w, h );
-		const X = ( x ) => ( x - L.xMin ) * s;
+		const X = ( x ) => ( x - L.xLeft ) * s;
+		ctx.fillRect( X( L.xMin ), 0, w - X( L.xMin ), h );
+		if ( L.side ) {
+			ctx.fillRect( 0, L.side.from * s, X( L.xMin ) + 1, ( L.side.to - L.side.from ) * s );
+		}
 		this.sections.forEach( ( sec, i ) => {
 			ctx.fillStyle = sec.accent || this.o.accent;
 			ctx.globalAlpha = i === this.place ? 0.55 : 0.22;
@@ -1286,7 +1624,9 @@ class World {
 		ctx.fillStyle = '#1e8467';
 		L.lanes.forEach( ( x ) => ctx.fillRect( X( x - 0.4 ), L.counterD[ 0 ] * s, 0.8 * s, ( L.counterD[ 1 ] - L.counterD[ 0 ] ) * s ) );
 		ctx.fillStyle = '#1b2440';
-		ctx.fillRect( X( L.start.x - 1.7 ), 0, 3.4 * s, 2 );
+		if ( L.entrance ) {
+			ctx.fillRect( X( L.start.x - 1.7 ), 0, 3.4 * s, 2 );
+		}
 		const p = this.body.position;
 		const y = this.body.rotation.y;
 		ctx.save();
@@ -1308,6 +1648,9 @@ class World {
 	resize() {
 		if ( this.capturing ) {
 			return; // A recording keeps its own size (capture); the screen's size comes back after it.
+		}
+		if ( this.replacing ) {
+			return; // A new size clears the canvas, and the next store isn't there to draw yet: replace() calls this after.
 		}
 		const w = Math.max( 1, this.box.clientWidth );
 		const h = Math.max( 1, this.box.clientHeight );
@@ -1458,8 +1801,8 @@ class World {
 
 	request() {
 		this.dirty = true;
-		if ( this.capturing || ( this.vr && this.vr.active ) ) {
-			return; // The headset draws every frame (vr.js).
+		if ( this.capturing || this.replacing || ( this.vr && this.vr.active ) ) {
+			return; // The headset draws every frame (vr.js); a new store is drawn when it is ready (replace).
 		}
 		if ( ! this.raf && ! this.destroyed ) {
 			this.last = performance.now();
@@ -1657,11 +2000,12 @@ class World {
 		if ( ! logo || ! logo.url ) {
 			return;
 		}
+		const scene = this.scene;
 		const img = new Image();
 		img.crossOrigin = 'anonymous'; // A picture from another site must allow use in WebGL.
 		img.decoding = 'async';
 		img.onload = () => {
-			if ( this.destroyed ) {
+			if ( this.destroyed || this.scene !== scene ) {
 				return;
 			}
 			const old = doorSign.material.map;
@@ -1679,9 +2023,10 @@ class World {
 	 * shows the aisle number and name.
 	 */
 	showAisleLogos( signs ) {
+		const scene = this.scene;
 		( signs || [] ).forEach( ( sign ) => {
 			loadImage( sign.logo ).then( ( img ) => {
-				if ( ! img || this.destroyed ) {
+				if ( ! img || this.destroyed || this.scene !== scene ) {
 					return;
 				}
 				const c = signCanvas( this.skin, sign.index + 1, sign.label, sign.accent, img );
@@ -1703,7 +2048,8 @@ class World {
 	/** A short fingerprint of the store's shape: a remembered spot only counts in the same store. */
 	layoutKey() {
 		const L = this.L;
-		return [ L.n, L.xMin, L.xMax, L.dBack, L.d1, L.d2 ].map( ( v ) => Math.round( v * 100 ) / 100 ).join( '|' );
+		const side = L.side ? [ L.side.depth, L.side.from, L.side.to ] : [];
+		return [ L.n, L.xMin, L.xMax, L.dBack, L.d1, L.d2, ...side ].map( ( v ) => Math.round( v * 100 ) / 100 ).join( '|' );
 	}
 
 	/**
@@ -1729,7 +2075,7 @@ class World {
 	 * twice a second while they move, once more when they stop, and at once when the page is left.
 	 */
 	savePose( force ) {
-		if ( typeof this.o.onPose !== 'function' || this.destroyed ) {
+		if ( typeof this.o.onPose !== 'function' || this.destroyed || this.building ) {
 			return;
 		}
 		const v = this.getView();
@@ -1751,7 +2097,9 @@ class World {
 		this.savedPoseKey = key;
 		this.savedPoseAt = now;
 		try {
-			this.o.onPose( Object.assign( v, { layout: this.layoutKey() } ) );
+			if ( false === this.o.onPose( Object.assign( v, { layout: this.layoutKey() } ) ) ) {
+				this.savedPoseKey = null; // The page couldn't take it just now: tell it again next time.
+			}
 		} catch ( e ) {
 			// Storage is a convenience: a page that can't keep it just starts at the entrance.
 		}
@@ -1759,7 +2107,7 @@ class World {
 
 	/** Put the shopper back at a view from getView(). */
 	setView( v ) {
-		if ( ! v || ! [ v.x, v.z, v.yaw, v.pitch ].every( Number.isFinite ) ) {
+		if ( this.building || ! v || ! [ v.x, v.z, v.yaw, v.pitch ].every( Number.isFinite ) ) {
 			return;
 		}
 		this.auto = null;
@@ -1784,7 +2132,7 @@ class World {
 	 */
 	capture( w, h ) {
 		const size = ( v ) => Math.round( Math.min( 3840, Math.max( 240, Number( v ) || 0 ) ) );
-		if ( this.capturing || this.destroyed || ( this.vr && this.vr.active ) ) {
+		if ( this.capturing || this.replacing || this.destroyed || ( this.vr && this.vr.active ) ) {
 			return null;
 		}
 		const width = size( w );
@@ -1906,8 +2254,8 @@ class World {
 	 * PEOPLE_MAX. An empty list lets every figure fade out.
 	 */
 	setPeople( list ) {
-		if ( this.destroyed ) {
-			return;
+		if ( this.destroyed || this.replacing ) {
+			return; // After a change the page's next answer is for the store then open.
 		}
 		if ( ! this.people ) {
 			if ( ! Array.isArray( list ) || ! list.length ) {
@@ -1957,7 +2305,7 @@ class World {
 	isFree( x, z, r ) {
 		const L = this.L;
 		const rad = Number.isFinite( r ) ? r : 0.3;
-		if ( x < L.xMin + rad || x > L.xMax - rad || z > -0.5 - rad || z < -L.dBack + rad ) {
+		if ( x < L.xLeft + rad || x > L.xMax - rad || z > -0.5 - rad || z < -L.dBack + rad ) {
 			return false;
 		}
 		return ! this.obstacles.some( ( o ) => {
@@ -2097,8 +2445,11 @@ class World {
 			const bx = Math.sin( yaw );
 			const bz = Math.cos( yaw );
 			const p = this.body.position;
+			const side = L.side;
+			const inside = side && p.x < L.xMin; // In the side room: between its own walls.
+			const left = side && ( inside || ( -p.z > side.from && -p.z < side.to ) ) ? L.xLeft : L.xMin;
 			const room = ( v, d, lo, hi ) => ( d > 0 ? ( hi - v ) / d : d < 0 ? ( lo - v ) / d : Infinity );
-			t = Math.max( 0, Math.min( back, room( p.x, bx, L.xMin + 0.15, L.xMax - 0.15 ), room( p.z, bz, -L.dBack + 0.15, -0.15 ) ) );
+			t = Math.max( 0, Math.min( back, room( p.x, bx, left + 0.15, L.xMax - 0.15 ), room( p.z, bz, ( inside ? -side.to : -L.dBack ) + 0.15, ( inside ? -side.from : 0 ) - 0.15 ) ) );
 		}
 		this.camera.position.z = 0.05 + t;
 	}
@@ -2116,9 +2467,6 @@ class World {
 	}
 
 	destroy() {
-		if ( this.people ) {
-			this.people.clear();
-		}
 		this.savePose( true );
 		clearTimeout( this.poseTimer );
 		window.removeEventListener( 'pagehide', this.onPageHide );
@@ -2127,20 +2475,12 @@ class World {
 		if ( this.vr ) {
 			this.vr.destroy();
 		}
-		this.destroyers.splice( 0 ).forEach( ( fn ) => {
-			try {
-				fn();
-			} catch ( error ) {
-				console.warn( 'Aisleza: an add-on clean-up failed.', error ); // eslint-disable-line no-console
-			}
-		} );
+		this.endStore();
 		document.removeEventListener( 'keydown', this.onDocKey );
 		document.removeEventListener( 'keyup', this.onDocKey );
 		window.removeEventListener( 'blur', this.onWindowBlur );
 		document.removeEventListener( 'visibilitychange', this.onVisibility );
 		this.resizer.disconnect();
-		Object.keys( this.shelves.aisles ).forEach( ( i ) => this.shelves.release( i ) );
-		Object.keys( this.shelves.displays ).forEach( ( k ) => this.shelves.releaseDisplay( k ) );
 		this.envMap.dispose();
 		this.renderer.dispose();
 		this.trolleyEnv.dispose();
@@ -2153,6 +2493,22 @@ class World {
 const created = [];
 let live = null; // The store the page has open, for add-ons that arrive after it.
 
+/** Add-ons set themselves up on a store that has just been built (onCreate). */
+function welcome( world ) {
+	created.forEach( ( fn ) => {
+		try {
+			fn( world.handle.world );
+		} catch ( error ) {
+			console.warn( 'Aisleza: an add-on failed on a new store.', error ); // eslint-disable-line no-console
+		}
+	} );
+	// A remembered spot: the look up or down too, after add-ons set their camera views.
+	if ( Number.isFinite( world.restoredPitch ) ) {
+		world.camera.rotation.x = world.restoredPitch;
+		world.request();
+	}
+}
+
 window.AislezaWorld = {
 	supported,
 	/** Whether the open store (or, before one opens, this device) gets the lighter lite store. */
@@ -2160,18 +2516,7 @@ window.AislezaWorld = {
 	create: ( container, opts ) => {
 		const world = new World( container, opts );
 		live = world;
-		created.forEach( ( fn ) => {
-			try {
-				fn( world );
-			} catch ( error ) {
-				console.warn( 'Aisleza: an add-on failed on a new store.', error ); // eslint-disable-line no-console
-			}
-		} );
-		// A remembered spot: the look up or down too, after add-ons set their camera views.
-		if ( Number.isFinite( world.restoredPitch ) ) {
-			world.camera.rotation.x = world.restoredPitch;
-			world.request();
-		}
+		welcome( world );
 		return world;
 	},
 	/**
@@ -2181,11 +2526,16 @@ window.AislezaWorld = {
 	onCreate: ( fn ) => {
 		if ( typeof fn === 'function' ) {
 			created.push( fn );
-			if ( live && ! live.destroyed ) {
+			if ( live && ! live.destroyed && ! live.replacing ) { // While the store changes, it is called once the new one stands.
+				const pitch = live.camera.rotation.x;
 				try {
-					fn( live );
+					fn( live.handle.world );
 				} catch ( error ) {
 					console.warn( 'Aisleza: an add-on failed on the open store.', error ); // eslint-disable-line no-console
+				}
+				if ( Number.isFinite( live.restoredPitch ) ) {
+					live.camera.rotation.x = pitch; // After a refresh the shopper keeps looking where they looked.
+					live.request();
 				}
 			}
 		}

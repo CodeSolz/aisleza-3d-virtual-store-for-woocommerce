@@ -9,7 +9,8 @@
 ( function () {
 	'use strict';
 
-	var cfg = window.aislezaConfig;
+	var cfg = window.aislezaConfig; // The store that is open (openStore() changes it).
+	var pageCfg = cfg; // The store this page came with.
 	var Core = window.AislezaCore;
 	var BridgeLib = window.AislezaBridge; // Present only when a try-on integration is ready.
 	var roots = document.querySelectorAll( '.aisleza-root' );
@@ -337,6 +338,10 @@
 		view: 'entrance',
 		place: { type: 'section', index: Math.min( Math.max( parseInt( saved.section, 10 ) || 0, 0 ), Math.max( sections.length - 1, 0 ) ) },
 		lastSection: 0,
+		sectionAt: saved.sections && 'object' === typeof saved.sections ? saved.sections : {}, // Store key → the aisle last visited there (openStore).
+		changing: 0, // While another store is being opened: its turn number.
+		turn: 0,
+		next: null, // Where the shopper asked to go while the store was changing.
 		filter: 0,
 		page: 1,
 		cache: {},
@@ -1015,16 +1020,18 @@
 
 	/**
 	 * The aisle of a product: by its categories; where the shop's products carry none (the other
-	 * platforms), the first aisle whose shelves hold it (the same requests the aisles make, cached). -1 if none.
+	 * platforms), or with look, the first aisle whose shelves hold it (the same requests the aisles make,
+	 * cached). -1 if none.
 	 */
-	function findAisle( product ) {
+	function findAisle( product, look ) {
 		var byCategory = aisleOfProduct( product );
-		if ( byCategory >= 0 || ( product.categories || [] ).length ) {
+		if ( byCategory >= 0 || ( ! look && ( product.categories || [] ).length ) ) {
 			return Promise.resolve( byCategory );
 		}
 		var k = 0;
+		var here = sections;
 		var next = function () {
-			if ( k >= sections.length ) {
+			if ( here !== sections || k >= here.length ) {
 				return -1;
 			}
 			var i = k++;
@@ -1042,11 +1049,11 @@
 	 * once its shelf is stocked, and open it on arrival; without the walk-in store, its aisle opens with the
 	 * product window. Used by links (?aisleza_product=) and the search's "Show me where it is".
 	 */
-	function takeMeTo( ref ) {
+	function takeMeTo( ref, moved ) {
 		var id = ref;
 		fetchShelf( { include: String( ref ), per_page: 1, page: 1 } ).then( function ( data ) {
 			var product = data.products[ 0 ];
-			return product ? findAisle( product ).then( function ( i ) {
+			return product ? findAisle( product, moved ).then( function ( i ) {
 				return [ product, i ];
 			} ) : null;
 		} ).then( function ( found ) {
@@ -1055,6 +1062,16 @@
 			}
 			id = found[ 0 ].id; // A shop reference (GUID, slug) becomes the store's own product id.
 			var i = found[ 1 ];
+			if ( i < 0 && ! moved && typeof cfg.findStore === 'function' ) {
+				// Not here, but an add-on knows other stores: open the one that has it, then go on from there.
+				return Promise.resolve( cfg.findStore( id ) ).then( function ( other ) {
+					return other && storeKey( other ) !== storeKey( cfg ) ? openStore( other ) : false;
+				} ).catch( function () {
+					return false;
+				} ).then( function () {
+					takeMeTo( id, true );
+				} );
+			}
 			if ( ! S.world || S.list ) {
 				if ( i >= 0 ) {
 					go( { type: 'section', index: i } );
@@ -1069,10 +1086,11 @@
 			go( { type: 'section', index: i } ); // Walks to the aisle and leaves the search view.
 			var tries = 0;
 			var walking = false;
+			var shelves = S.aisleProducts;
 			( function step() {
 				var w = S.world;
-				if ( ! w || openDialog ) {
-					return; // The shopper took over (or the store closed).
+				if ( ! w || openDialog || shelves !== S.aisleProducts ) {
+					return; // The shopper took over (or the store closed or changed).
 				}
 				if ( ! walking && w.walkToProduct( id ) ) {
 					walking = true; // Its shelf is stocked: walk up to it.
@@ -1094,6 +1112,27 @@
 		} ).catch( function () {} );
 	}
 
+	/** Take the shopper to the aisle with this id, name or slug: here, or in the store an add-on knows has it. */
+	function takeMeToAisle( value, moved ) {
+		var i = aisleNamed( value );
+		if ( i >= 0 ) {
+			if ( S.world && ! S.list && ! listPlace( S.place ) ) {
+				S.world.walkToAisle( i );
+			} else {
+				go( { type: 'section', index: i } );
+			}
+			return;
+		}
+		if ( moved || typeof cfg.findAisleStore !== 'function' ) {
+			return;
+		}
+		Promise.resolve( cfg.findAisleStore( value ) ).then( function ( other ) {
+			return other && storeKey( other ) !== storeKey( cfg ) ? openStore( other ) : false;
+		} ).then( function () {
+			takeMeToAisle( value, true );
+		} ).catch( function () {} );
+	}
+
 	/*
 	 * A store already open over another page (a platform's overlay) can be sent to a product or an aisle
 	 * again: document.dispatchEvent( new CustomEvent( 'aisleza:goto', { detail: { product } or { aisle } } ) ).
@@ -1106,10 +1145,7 @@
 		if ( d.product ) {
 			takeMeTo( d.product );
 		} else if ( d.aisle ) {
-			var a = aisleNamed( String( d.aisle ).trim().toLowerCase() );
-			if ( a >= 0 ) {
-				go( { type: 'section', index: a } );
-			}
+			takeMeToAisle( String( d.aisle ).trim().toLowerCase() );
 		}
 	} );
 
@@ -1124,15 +1160,7 @@
 			return;
 		}
 		if ( link.aisle ) {
-			var a = aisleNamed( link.aisle );
-			if ( a < 0 ) {
-				return;
-			}
-			if ( S.world ) {
-				S.world.walkToAisle( a );
-			} else {
-				go( { type: 'section', index: a } );
-			}
+			takeMeToAisle( link.aisle );
 			return;
 		}
 		takeMeTo( link.product );
@@ -1149,6 +1177,15 @@
 			return;
 		}
 		S.worldLoading = true;
+		// A reload walks straight in, and the 3D code may come from the browser's cache before the rest of the
+		// page has: the store is built once the add-ons' scripts further down have run and what they are waiting
+		// for is there (aislezaAddonsReady, below), at most 8 seconds later.
+		var build = function () {
+			if ( ! build.done ) {
+				build.done = true;
+				startWorld();
+			}
+		};
 		var go = function () {
 			if ( go.done ) {
 				return;
@@ -1157,7 +1194,22 @@
 			var script = document.createElement( 'script' );
 			script.src = cfg.worldJs;
 			script.async = true;
-			script.onload = startWorld;
+			script.onload = function () {
+				var ready = function () {
+					var late = window.aislezaAddonsReady;
+					if ( late && typeof late.then === 'function' ) {
+						late.then( build, build );
+					} else {
+						build();
+					}
+				};
+				setTimeout( build, 8000 );
+				if ( 'loading' === document.readyState ) {
+					document.addEventListener( 'DOMContentLoaded', ready );
+				} else {
+					ready();
+				}
+			};
 			script.onerror = function () {
 				S.worldLoading = false; // The 2.5D shelves stay in place.
 				followLink();
@@ -1230,11 +1282,12 @@
 	}
 
 	function loadAisle( i ) {
+		var shelves = S.aisleProducts; // This store's: an answer that comes after another store opened stays out of it.
 		var query = sectionQuery( sections[ i ], { per_page: AISLE_MAX, page: 1, orderby: cfg.orderby, order: cfg.order, catalog_visibility: 'catalog' } );
 		return fetchShelf( query ).then( function ( data ) {
-			S.aisleProducts[ i ] = data.products;
+			shelves[ i ] = data.products;
 			checkTryOn( data.products );
-			if ( S.place.type === 'section' && S.place.index === i ) {
+			if ( shelves === S.aisleProducts && S.place.type === 'section' && S.place.index === i ) {
 				renderWorldList();
 			}
 			return data.products;
@@ -1243,17 +1296,20 @@
 
 	/** Products for the add-on displays outside the aisles, in one request. */
 	function loadFeatured( ids ) {
+		var shelves = S.aisleProducts;
 		var query = { include: ids.join( ',' ), per_page: Math.min( 100, ids.length ), page: 1, catalog_visibility: 'catalog' };
 		return fetchShelf( query ).then( function ( data ) {
 			var byId = {};
 			data.products.forEach( function ( p ) {
 				byId[ p.id ] = p;
 			} );
-			S.featured = ids.map( function ( id ) {
-				return byId[ id ];
-			} ).filter( Boolean );
-			checkTryOn( S.featured );
-			renderWorldList();
+			if ( shelves === S.aisleProducts ) { // Still the same store.
+				S.featured = ids.map( function ( id ) {
+					return byId[ id ];
+				} ).filter( Boolean );
+				checkTryOn( S.featured );
+				renderWorldList();
+			}
 			return data.products;
 		} );
 	}
@@ -1272,6 +1328,23 @@
 		} ).catch( function () {} );
 	}
 
+	/** What the 3D store takes from the open store's config. */
+	function storeOptions() {
+		return {
+			sections: sections,
+			accent: cfg.accent,
+			skin: cfg.skin || null,
+			storeName: cfg.storeName,
+			logo: Core.logoSource( cfg.logo ),
+			maxCount: Math.min( AISLE_MAX, sections.reduce( function ( m, s ) {
+				return Math.max( m, s.count || 0 );
+			}, 1 ) ),
+			lobby: lobbyName(),
+			building: cfg.building || null, // An add-on's changes to the store's shape (a side room, no street doors).
+			config: cfg // Add-on fixtures read their own keys from it.
+		};
+	}
+
 	function startWorld() {
 		if ( ! window.AislezaWorld || ! window.AislezaWorld.supported() ) {
 			S.worldLoading = false;
@@ -1284,29 +1357,26 @@
 		ui.scene.insertBefore( ui.worldBox, ui.scene.firstChild );
 		ui.scene.appendChild( ui.worldList );
 		ui.scene.appendChild( ui.hudCounter );
-		var max = sections.reduce( function ( m, s ) {
-			return Math.max( m, s.count || 0 );
-		}, 1 );
 		S.worldBooting = true;
+		var own = storeOptions();
 		try {
 			S.world = window.AislezaWorld.create( ui.worldBox, {
-				sections: sections,
-				accent: cfg.accent,
-				skin: cfg.skin || null,
-				storeName: cfg.storeName,
-				logo: Core.logoSource( cfg.logo ),
-				maxCount: Math.min( AISLE_MAX, max ),
-				// Where the shopper left the trolley on this page before a refresh; else the entrance.
-				startPose: saved.pose && saved.pose.page === location.pathname ? saved.pose : null,
-				onPose: function ( pose ) {
-					pose.page = location.pathname;
-					prefs.set( 'pose', pose );
-				},
+				sections: own.sections,
+				accent: own.accent,
+				skin: own.skin,
+				storeName: own.storeName,
+				logo: own.logo,
+				maxCount: own.maxCount,
+				lobby: own.lobby,
+				building: own.building,
+				config: own.config,
+				// Where the shopper left the trolley in this store before a refresh; else the entrance.
+				startPose: poseIn( cfg ),
+				onPose: keepPose,
 				i18n: t,
 				packLabels: packLabels(),
 				describe: describe,
 				loadAisle: loadAisle,
-				config: cfg, // Add-on fixtures read their own keys from it.
 				announce: function ( text ) {
 					announce( text );
 				},
@@ -1370,17 +1440,178 @@
 		if ( false !== cfg.compare && false !== cfg.vr && typeof S.world.addVrMenuItem === 'function' ) {
 			S.world.addVrMenuItem( { label: t.compareTitle || 'Compare products', onChoose: compareInVr } );
 		}
-		window.AislezaStore = { world: S.world }; // For automated checks and debugging only.
+		window.AislezaStore.world = S.world; // For automated checks and debugging only.
 		if ( ! S.list && ! openDialog ) {
 			S.world.focus();
 		}
 		after( 600, followLink ); // A link to a product or an aisle: walk there once the store stands.
 	}
 
+	/* ------------------------------------------------------------------ */
+	/* Another store on the same page                                       */
+	/* ------------------------------------------------------------------ */
+
+	// This plugin's own settings: a store that leaves one out takes the page's. Anything else in a config is
+	// an add-on's and comes from that store alone (one store's posters never show in another).
+	var OWN_KEYS = [ 'version', 'storeName', 'accent', 'skin', 'logo', 'preview', 'storeApi', 'api', 'shopUrl', 'cartUrl', 'checkoutUrl', 'homeUrl', 'view', 'openSize', 'search', 'worldJs', 'perShelf', 'orderby', 'order', 'sections', 'taxIncl', 'ratings', 'currency', 'placeholder', 'tryon', 'i18n', 'people', 'compare', 'vr', 'designPreview', 'searchCategories', 'findStore', 'findAisleStore', 'placesOf' ];
+
+	function storeKey( c ) {
+		return String( ( c && c.storeKey ) || '' );
+	}
+
+	/** Where the shopper last stood in a store during this visit; null: the entrance. */
+	function poseIn( c ) {
+		var all = prefs.read();
+		var pose = storeKey( c ) === storeKey( pageCfg ) ? all.pose : ( all.poses || {} )[ storeKey( c ) ];
+		return pose && pose.page === location.pathname ? pose : null;
+	}
+
+	function keepPose( pose ) {
+		if ( S.changing ) {
+			return false; // Between two stores: the 3D store tells it again.
+		}
+		pose.page = location.pathname;
+		if ( storeKey( cfg ) === storeKey( pageCfg ) ) {
+			prefs.set( 'pose', pose );
+			return;
+		}
+		var poses = prefs.read().poses || {};
+		poses[ storeKey( cfg ) ] = pose;
+		prefs.set( 'poses', poses );
+	}
+
+	/**
+	 * Open another store on this page (window.AislezaStore.openStore, for add-ons). next: a store config as
+	 * the aisleza_store_config filter gives it, with a storeKey of its own; null: the store the page came
+	 * with. The trolley, the saved and compared products, the list view, the store's size and the cart stay.
+	 * how: { pose } where the shopper arrives (null: the entrance; left out: where they last stood in that store),
+	 * { aisle } an aisle to walk to, { show, note } as for world.replace(). Resolves to whether that store is open now.
+	 */
+	function openStore( next, how ) {
+		how = how || {};
+		if ( next && 'object' !== typeof next ) {
+			return Promise.resolve( false );
+		}
+		if ( S.world && S.world.capturing ) {
+			return Promise.resolve( false ); // A video of the store is being made.
+		}
+		if ( S.world ) {
+			S.world.savePose( true );
+		}
+		var turn = ++S.turn;
+		S.changing = turn;
+		S.next = null;
+		closeDrawer( false );
+		if ( openDialog === ui.map ) {
+			closeDialog(); // It lists the old store's aisles.
+		}
+
+		var before = cfg;
+		if ( next && next !== pageCfg ) {
+			cfg = {};
+			[ pageCfg, next ].forEach( function ( from ) {
+				Object.keys( from ).forEach( function ( k ) {
+					if ( from === next || OWN_KEYS.indexOf( k ) >= 0 ) {
+						cfg[ k ] = from[ k ];
+					}
+				} );
+			} );
+		} else {
+			cfg = pageCfg;
+		}
+		window.aislezaConfig = cfg; // What add-ons read is always the open store.
+		sections = Array.isArray( cfg.sections ) ? cfg.sections : [];
+
+		if ( S.shelfReq ) {
+			S.shelfReq.abort();
+			S.shelfReq = null;
+		}
+		S.aisleProducts = {};
+		S.featured = [];
+		S.tracked = null;
+		S.filter = 0;
+		S.page = 1;
+		var asked = parseInt( how.aisle, 10 );
+		asked = asked >= 0 && asked < sections.length ? { type: 'section', index: asked } : null;
+		S.lastSection = asked ? asked.index : Math.min( S.sectionAt[ storeKey( cfg ) ] || 0, Math.max( sections.length - 1, 0 ) );
+		if ( asked ) {
+			visited( asked.index );
+		}
+		S.place = asked || ( S.world && ! S.list ? { type: 'lobby' } : { type: 'section', index: S.lastSection } );
+		ui.search.value = '';
+		mount.classList.remove( 'is-searching', 'is-at-counter' );
+		if ( cfg.accent === pageCfg.accent ) {
+			mount.style.removeProperty( '--aisleza-accent' );
+		} else {
+			mount.style.setProperty( '--aisleza-accent', cfg.accent );
+		}
+		mount.style.setProperty( '--aisleza-accent-ink', inkOn( cfg.accent ) );
+		ui.drawer.querySelector( '.aisleza-drawer__name' ).textContent = cfg.storeName;
+		renderAisles();
+		renderWorldList();
+		if ( ui.hudCounter ) {
+			ui.hudCounter.hidden = true;
+		}
+		peopleMoved( before );
+		try {
+			mount.dispatchEvent( new window.CustomEvent( 'aisleza:store', { bubbles: true, detail: { config: cfg, key: storeKey( cfg ), from: storeKey( before ) } } ) );
+		} catch ( e ) {
+			// An add-on's listener never breaks the store.
+		}
+
+		var settle = function ( shown ) {
+			if ( turn !== S.turn ) {
+				return false; // A newer store took over.
+			}
+			S.changing = 0;
+			S.worldBooting = false;
+			var place = S.next;
+			S.next = null;
+			if ( shown && place ) {
+				go( place );
+			} else if ( S.view === 'store' ) {
+				announce( fmt( t.nowIn, signLabel() ) );
+			}
+			return !! shown;
+		};
+		if ( ! S.world || S.list ) {
+			if ( S.view === 'store' ) {
+				renderStage(); // The plain shelves.
+			}
+			if ( ! S.world ) {
+				return Promise.resolve( settle( true ) ); // A 3D store still loading starts as this one.
+			}
+		} else if ( asked ) {
+			S.next = asked;
+		}
+		var world = S.world;
+		S.worldBooting = true; // Arriving isn't announced twice.
+		return world.replace( storeOptions(), { pose: undefined === how.pose ? poseIn( cfg ) : how.pose, show: how.show, note: how.note } ).then( settle, function () {
+			if ( turn !== S.turn || S.world !== world ) {
+				return false;
+			}
+			// It couldn't be built in place: start the 3D store afresh.
+			restartWorld();
+			return settle( !! S.world );
+		} );
+	}
+
+	/** Take the 3D store down and start it again from the open store's config. */
+	function restartWorld() {
+		S.world.destroy();
+		ui.worldBox.remove();
+		ui.worldList.remove();
+		ui.hudCounter.remove();
+		S.world = null;
+		window.AislezaStore.world = null;
+		mount.classList.remove( 'is-3d' );
+		startWorld();
+	}
+
 	/** The shopper walked somewhere: keep the aisle buttons, list and counter card in step. */
 	function onWorldPlace( place ) {
-		if ( listPlace( S.place ) ) {
-			return;
+		if ( listPlace( S.place ) || S.list ) {
+			return; // The list is on the screen: it stays at its own aisle, also while the 3D store behind it starts.
 		}
 		if ( typeof place === 'number' ) {
 			if ( S.tracked !== place ) {
@@ -1388,8 +1619,7 @@
 				track( 'aisle', { index: place, label: sections[ place ] ? String( sections[ place ].label || '' ) : '' } );
 			}
 			S.place = { type: 'section', index: place };
-			S.lastSection = place;
-			prefs.set( 'section', place );
+			visited( place );
 		} else if ( 'counter' === place ) {
 			if ( S.tracked !== 'counter' ) {
 				S.tracked = 'counter';
@@ -1407,7 +1637,7 @@
 			renderCounterHud();
 		}
 		if ( ! S.worldBooting ) {
-			announce( fmt( t.nowIn, S.place.type === 'lobby' ? t.lobby : signLabel() ) );
+			announce( fmt( t.nowIn, signLabel() ) );
 		}
 	}
 
@@ -1458,6 +1688,17 @@
 	/* Aisles and travel                                                    */
 	/* ------------------------------------------------------------------ */
 
+	/** The aisle the shopper is in: the plain shelves open there again, after a refresh too. */
+	function visited( index ) {
+		S.lastSection = index;
+		S.sectionAt[ storeKey( cfg ) ] = index;
+		if ( storeKey( cfg ) === storeKey( pageCfg ) ) {
+			prefs.set( 'section', index ); // A refresh opens the page's own store.
+		} else {
+			prefs.set( 'sections', S.sectionAt ); // An add-on may open this one again.
+		}
+	}
+
 	function placeKey( place ) {
 		return place.type === 'section' ? 's' + place.index : place.type;
 	}
@@ -1491,15 +1732,16 @@
 			// Walk there in the 3D store; onWorldPlace() updates everything on arrival.
 			S.place = place;
 			if ( place.type === 'section' ) {
-				S.lastSection = place.index;
-				prefs.set( 'section', place.index );
+				visited( place.index );
 			}
 			if ( ui.search.value && ! opts.fromSearch ) {
 				ui.search.value = '';
 			}
 			mount.classList.remove( 'is-searching' );
 			renderAisles();
-			if ( ! opts.initial ) {
+			if ( S.changing && ! opts.initial ) {
+				S.next = place; // The new store isn't there yet: walk when it is.
+			} else if ( ! opts.initial ) {
 				if ( place.type === 'counter' ) {
 					S.world.walkToCounter();
 				} else if ( place.type === 'section' ) {
@@ -1517,8 +1759,7 @@
 		var toIndex = place.type === 'section' ? place.index : ( place.type === 'counter' ? sections.length : -1 );
 		S.place = place;
 		if ( place.type === 'section' ) {
-			S.lastSection = place.index;
-			prefs.set( 'section', place.index );
+			visited( place.index );
 		}
 		if ( ! opts.keepPage ) {
 			S.page = 1;
@@ -1546,9 +1787,14 @@
 		}
 	}
 
+	/** What the part before the aisles is called: "Store entrance", or an add-on's word for this store (`lobby`). */
+	function lobbyName() {
+		return cfg.lobby ? String( cfg.lobby ) : t.lobby;
+	}
+
 	function signLabel() {
 		if ( S.place.type === 'lobby' ) {
-			return t.lobby;
+			return lobbyName();
 		}
 		if ( S.place.type === 'counter' ) {
 			return t.checkoutCounter;
@@ -1646,11 +1892,12 @@
 		if ( S.place.type === 'search' ) {
 			base.search = S.place.q;
 			base.catalog_visibility = 'search';
-			base.category = sections.filter( function ( s ) {
+			// Every aisle of this store, or the categories an add-on names (searchCategories: all of its stores').
+			base.category = ( Array.isArray( cfg.searchCategories ) && cfg.searchCategories.length ? cfg.searchCategories : sections.filter( function ( s ) {
 				return ! s.query;
 			} ).map( function ( s ) {
 				return s.id;
-			} ).join( ',' );
+			} ) ).join( ',' );
 			base.category_operator = 'in';
 		} else {
 			base.catalog_visibility = 'catalog';
@@ -1788,6 +2035,9 @@
 		} );
 		ui.shelving.appendChild( list );
 		ui.shelving.scrollTop = 0;
+		if ( listPlace( S.place ) ) {
+			showPlaces( list, data.products );
+		}
 
 		ui.shelfNav.hidden = data.pages <= 1;
 		ui.prevBtn.disabled = S.page <= 1;
@@ -1801,6 +2051,24 @@
 			announce( fmt( t.shelfCount, S.page, data.pages ) );
 		}
 		S.announceShelf = false;
+	}
+
+	/** Where each found or saved product stands, beside its price, when an add-on knows (placesOf). */
+	function showPlaces( list, products ) {
+		if ( typeof cfg.placesOf !== 'function' ) {
+			return;
+		}
+		Promise.resolve( cfg.placesOf( products.map( function ( p ) {
+			return p.id;
+		} ) ) ).then( function ( places ) {
+			Array.prototype.forEach.call( list.querySelectorAll( '.aisleza-product[data-id]' ), function ( b ) {
+				var place = places && places[ b.getAttribute( 'data-id' ) ];
+				if ( place ) {
+					list.classList.add( 'has-places' );
+					b.querySelector( '.aisleza-tag' ).appendChild( el( 'span', { className: 'aisleza-tag__place', text: String( place ) } ) );
+				}
+			} );
+		} ).catch( function () {} ); // The results are just as good without it.
 	}
 
 	function turnShelf( step ) {
@@ -1930,6 +2198,9 @@
 				mount.classList.remove( 'is-searching' );
 				S.world.resize();
 				S.world.focus();
+				if ( ! S.changing ) {
+					onWorldPlace( S.world.place ); // Where the shopper stands there.
+				}
 			}
 		}
 		announce( S.list ? t.listOn : t.listOff );
@@ -2596,8 +2867,11 @@
 		try {
 			var u = new window.URL( window.location.href );
 			u.hash = '';
-			[ 'aisleza_product', 'aisleza_aisle', 'aisleza_saved', 'aisleza_together' ].forEach( function ( k ) {
-				u.searchParams.delete( k );
+			// Whatever this page was opened with (a product, an aisle, an add-on's own) isn't part of the new link.
+			Array.from( u.searchParams.keys() ).forEach( function ( k ) {
+				if ( 0 === k.indexOf( 'aisleza_' ) ) {
+					u.searchParams.delete( k );
+				}
 			} );
 			Object.keys( params ).forEach( function ( k ) {
 				u.searchParams.set( k, String( params[ k ] ) );
@@ -3047,9 +3321,12 @@
 		cart.add( payload, itemId ).then( function () {
 			track( 'add', { id: itemId, quantity: qty, name: plain( product.name ) } );
 			P.adding = false;
+			// A repeat add joins the product's existing line, so say how many the trolley now holds.
+			var held = Core.quantityOf( S.cart, itemId );
+			var addedText = held > qty && t.addedMore ? fmt( t.addedMore, qty, label, held ) : fmt( t.added, qty, label );
 			if ( token === P.token ) {
 				refreshProduct();
-				setMessage( fmt( t.added, qty, label ), 'ok', [
+				setMessage( addedText, 'ok', [
 					el( 'button', { type: 'button', className: 'aisleza-btn', onclick: function () {
 						openTrolley( P.addBtn );
 					}, text: t.viewTrolley } ),
@@ -3059,7 +3336,7 @@
 				] );
 				flyToTrolley( P.mainImg );
 			}
-			announce( fmt( t.added, qty, label ) );
+			announce( addedText );
 			notifyOthers();
 		} ).catch( function ( err ) {
 			P.adding = false;
@@ -3327,7 +3604,9 @@
 		var info = el( 'div', { className: 'aisleza-line__info' }, [
 			el( 'p', { className: 'aisleza-line__name', text: name } ),
 			variation ? el( 'p', { className: 'aisleza-line__variation', text: variation } ) : null,
-			el( 'p', { className: 'aisleza-line__price', text: money( lineTotal( item ), c ) } )
+			el( 'p', { className: 'aisleza-line__price', text: money( lineTotal( item ), c ) } ),
+			// Several of one product share a line: show the price of one so the total reads clearly.
+			item.quantity > 1 && t.eachPrice ? el( 'p', { className: 'aisleza-line__each', text: fmt( t.eachPrice, money( Math.round( lineTotal( item ) / item.quantity ), c ) ) } ) : null
 		] );
 		row.appendChild( info );
 
@@ -3574,14 +3853,33 @@
 		} );
 	}
 
+	/** The rooms counted along with this store's (an add-on that opens several stores on the page gives them). */
+	function peopleWith( c ) {
+		return c.people && Array.isArray( c.people[ 'with' ] ) ? c.people[ 'with' ] : [];
+	}
+
+	/** Another store opened: shoppers who meet in another room there leave this one first. */
+	function peopleMoved( before ) {
+		var room = before.people && before.people.room;
+		if ( ! people.id || people.off || ! cfg.people || cfg.people.room === room ) {
+			return;
+		}
+		postPeople( { id: people.id, room: room, left: true } ).catch( function () {} );
+		people.last = '';
+		if ( peopleWith( cfg ).indexOf( room ) < 0 ) {
+			renderPeople( 0 ); // Counted together, the number stays.
+		}
+		nextPeople( 1500 );
+	}
+
 	function nextPeople( ms ) {
 		clearTimeout( people.timer );
 		people.timer = setTimeout( pingPeople, ms );
 	}
 
 	function pingPeople() {
-		var every = Math.max( 8, Number( cfg.people.every ) || 12 ) * 1000;
-		if ( people.off || document.visibilityState === 'hidden' ) {
+		var every = Math.max( 8, Number( cfg.people && cfg.people.every ) || 12 ) * 1000;
+		if ( people.off || ! cfg.people || document.visibilityState === 'hidden' ) {
 			return; // visibilitychange starts it again.
 		}
 		var pose = S.world && S.world.shopper ? S.world.shopper() : null;
@@ -3604,7 +3902,15 @@
 			return;
 		}
 		people.gone = false;
-		postPeople( { id: people.id, room: cfg.people.room, x: pose ? pose.x : null, z: pose ? pose.z : null, yaw: pose ? pose.yaw : null } ).then( function ( d ) {
+		var room = cfg.people.room;
+		var body = { id: people.id, room: room, x: pose ? pose.x : null, z: pose ? pose.z : null, yaw: pose ? pose.yaw : null };
+		if ( peopleWith( cfg ).length ) {
+			body[ 'with' ] = peopleWith( cfg );
+		}
+		postPeople( body ).then( function ( d ) {
+			if ( ! cfg.people || room !== cfg.people.room ) {
+				return; // The answer is for the store before this one.
+			}
 			if ( d && d.off ) {
 				people.off = true;
 				renderPeople( 0 );
@@ -3647,7 +3953,7 @@
 			}
 		} );
 		window.addEventListener( 'pagehide', function () {
-			if ( people.id && ! people.off ) {
+			if ( people.id && ! people.off && cfg.people ) {
 				postPeople( { id: people.id, room: cfg.people.room, left: true } ).catch( function () {} );
 			}
 		} );
@@ -3665,6 +3971,8 @@
 		onState: onFittingRoom
 	} ) : null;
 
+	// The page's one hook for add-ons; world (null until the 3D store stands) is for checks and debugging only.
+	window.AislezaStore = { world: null, openStore: openStore };
 	build();
 	renderCart();
 	listenForOtherCarts();
@@ -3680,10 +3988,11 @@
 	/*
 	 * Design preview: an add-on's store designer shows this page in a frame on the settings page
 	 * (the add-on sets cfg.designPreview, only for store managers). The page opens straight into
-	 * the store, and a new skin sent by that settings page (same site only) rebuilds the 3D
-	 * store around the same view.
+	 * the store, and a new skin sent by that settings page (same site only) changes the 3D
+	 * store in place, around the same view.
 	 */
 	if ( cfg.designPreview ) {
+		var designView = null; // Where the store manager stands, while a new design is being shown.
 		mount.classList.add( 'is-design-preview' ); // The 3D store fills the frame (store.css).
 		window.addEventListener( 'message', function ( e ) {
 			if ( e.origin !== window.location.origin || e.source !== window.parent || ! e.data || 'aisleza-design' !== e.data.type ) {
@@ -3693,17 +4002,21 @@
 			if ( ! S.world ) {
 				return; // Still loading: it starts with the new skin.
 			}
-			var view = S.world.getView();
-			S.world.destroy();
-			ui.worldBox.remove();
-			ui.worldList.remove();
-			ui.hudCounter.remove();
-			S.world = null;
-			mount.classList.remove( 'is-3d' );
-			startWorld();
-			if ( S.world ) {
-				S.world.setView( view );
-			}
+			var world = S.world;
+			var view = designView || world.getView(); // Several changes at once keep the first one's view.
+			designView = view;
+			world.replace( { skin: cfg.skin }, { pose: view } ).then( function ( shown ) {
+				if ( shown ) {
+					designView = null;
+				}
+			}, function () {
+				// It couldn't be built in place: start the store afresh.
+				designView = null;
+				restartWorld();
+				if ( S.world ) {
+					S.world.setView( view );
+				}
+			} );
 		} );
 	}
 

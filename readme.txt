@@ -5,7 +5,7 @@ Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
 Requires Plugins: woocommerce
-Stable tag: 1.1.8
+Stable tag: 1.1.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -191,6 +191,17 @@ Aisleza removes its settings. The page you created for the virtual store stays i
 
 == Changelog ==
 
+= Version: 1.1.9 ( December 18, 2026 ) =
+* Improved the trolley: when a customer adds a product that is already in it, the message says how many they now have ("You now have 2 in your trolley"), and a line holding several shows the price of one.
+* Fixed: after a refresh, decorations and other extras from add-ons no longer go missing now and then. The store now waits for the page's own scripts before it is built.
+* Fixed: after a refresh the customer keeps looking where they looked (up or down), also when an add-on loads after the store.
+* Fixed: walking to an aisle (aisle buttons, the map) no longer stops halfway at a table standing in front of the aisles.
+* Fixed: in the list view, a refresh could leave the shelf empty when products loaded slowly.
+* Fixed: on phones the store's buttons no longer cover the first products in search results and the list view, and on a phone held sideways they no longer cover the cart bar.
+* Improved: changing the store's look no longer freezes the page for a moment.
+* Improved accessibility: screen readers on phones now hear the names of the store's tool buttons.
+* Added hooks for add-ons: world.replace() changes the store in place, AislezaStore.openStore() opens another store on the same page, config keys `building` and `lobby`, People shopping now across several stores of one page, links and search into an add-on's other stores, and a note to read in VR while the store changes (see the integration contract). Aisleza Pro's shopping mall is built on them.
+
 = Version: 1.1.8 ( December 10, 2026 ) =
 * Fixed: Elementor can now open the store page while the layout is "Full window". Before, its editor kept loading. Customers still see the full-window store.
 * Improved: tested with WordPress 7.2.
@@ -245,6 +256,9 @@ Aisleza removes its settings. The page you created for the virtual store stays i
 * Includes shelf wall and list views, plus an optional WearGraph virtual try-on integration.
 
 == Upgrade Notice ==
+
+= 1.1.9 =
+A clearer trolley when a product is added twice, several fixes after a refresh and on phones, and the add-on hooks Aisleza Pro's shopping mall needs.
 
 = 1.1.8 =
 Elementor can now open the store page with the Full window layout. Tested with WordPress 7.2.

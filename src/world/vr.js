@@ -14,6 +14,7 @@
  * world.onVr( fn ) and the window event 'aisleza:vr' { detail: { active } }.
  */
 import {
+	BackSide,
 	BufferGeometry,
 	CanvasTexture,
 	CircleGeometry,
@@ -38,6 +39,7 @@ const MUTED = '#5b6478';
 const SNAP = Math.PI / 6; // 30° a step.
 const DEAD = 0.25; // Thumbstick dead zone.
 const REACH = 14; // How far the pointer reaches (m).
+const FADE = 0.25; // To dark, and back, when the store changes (s).
 
 const EN = {
 	enterVr: 'Enter VR',
@@ -501,6 +503,70 @@ export class Vr {
 		this.tag = new Panel( accent, 540, 160, 0.36 ); // Narrow canvas: the same lettering reads larger.
 		this.tag.mesh.renderOrder = 11;
 		w.scene.add( this.panel.mesh, this.tag.mesh );
+		// Dark all around the head while the store changes (fade). Panels and pointers show over it.
+		this.dark = new Mesh( new BoxGeometry( 4, 4, 4 ), new MeshBasicMaterial( { color: 0x0b0e14, side: BackSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false, fog: false } ) );
+		this.dark.renderOrder = 9;
+		this.dark.frustumCulled = false;
+		this.dark.visible = false;
+		w.camera.add( this.dark );
+	}
+
+	/** To dark (1) or back to the store (0). Resolves when it is there, or when VR ends meanwhile. */
+	fade( to ) {
+		this.faded();
+		if ( ! this.active || this.dark.material.opacity === to ) {
+			return Promise.resolve();
+		}
+		return new Promise( ( resolve ) => {
+			this.fading = { to, resolve, hold: to ? 0 : 2 }; // A new store's first pictures, the slow ones, stay dark.
+		} );
+	}
+
+	/** The fade is over. */
+	faded() {
+		const f = this.fading;
+		this.fading = null;
+		if ( f ) {
+			f.resolve();
+		}
+	}
+
+	shade( dt ) {
+		const f = this.fading;
+		if ( ! f || f.hold-- > 0 ) {
+			return;
+		}
+		const m = this.dark.material;
+		m.opacity = f.to > m.opacity ? Math.min( f.to, m.opacity + dt / FADE ) : Math.max( f.to, m.opacity - dt / FADE );
+		this.dark.visible = m.opacity > 0;
+		if ( m.opacity === f.to ) {
+			this.faded();
+		}
+	}
+
+	/** A line to read in the dark while the store changes (replace's how.note). Again once the shopper was moved. */
+	note( say ) {
+		if ( this.active && say ) {
+			this.panel.show( { kind: 'note', title: String( say ).slice( 0, 120 ) } );
+			this.place();
+		}
+	}
+
+	/**
+	 * The store changes in place (World.replace): the floor marker and the panels move to this scene (null:
+	 * out of the old one). An open panel closes, as what it shows belongs to the store that goes.
+	 */
+	moveTo( scene ) {
+		if ( ! this.root ) {
+			return;
+		}
+		this.panel.hide();
+		this.tag.hide();
+		this.tagFor = 0;
+		this.placeNext = false;
+		this.marker.visible = false;
+		this.panel.accent = this.tag.accent = this.w.o.accent || this.panel.accent;
+		[ this.marker, this.panel.mesh, this.tag.mesh ].forEach( ( o ) => ( scene ? scene.add( o ) : o.removeFromParent() ) );
 	}
 
 	/** Leave VR (the menu's Exit VR). Resolves once the page view is back. */
@@ -528,6 +594,9 @@ export class Vr {
 		this.panel.hide();
 		this.tag.hide();
 		this.marker.visible = false;
+		this.dark.visible = false;
+		this.dark.material.opacity = 0;
+		this.faded();
 		w.body.add( w.camera );
 		this.root.removeFromParent();
 		w.camera.position.copy( this.saved.pos );
@@ -574,6 +643,11 @@ export class Vr {
 		}
 		const dt = Math.min( 0.05, Math.max( 0, ( now - this.last ) / 1000 ) );
 		this.last = now;
+		this.shade( dt );
+		if ( w.replacing ) {
+			w.renderer.render( w.waiting || w.scene, w.camera ); // The next store isn't ready: the dark, and a note in it, still following the head.
+			return;
+		}
 		this.sticks( dt );
 		w.update( dt );
 		w.runTickers( dt, now );
@@ -739,7 +813,7 @@ export class Vr {
 	/* ---------------------------------------------------------- Actions */
 
 	select( c ) {
-		if ( ! this.active ) {
+		if ( ! this.active || this.w.replacing ) {
 			return;
 		}
 		const { hit, panel } = this.aim( c );
@@ -787,6 +861,9 @@ export class Vr {
 
 	/** The menu: what is in the trolley, checkout, leave VR. atCounter: opened at the checkout. */
 	menu( atCounter ) {
+		if ( this.w.replacing ) {
+			return;
+		}
 		if ( this.panel.mesh.visible && ! atCounter && 'menu' === ( this.panel.spec && this.panel.spec.kind ) ) {
 			this.panel.hide();
 			return;
@@ -971,6 +1048,7 @@ export class Vr {
 	}
 
 	destroy() {
+		this.faded();
 		if ( this.session ) {
 			this.session.end().catch( () => {} );
 		}
@@ -980,6 +1058,8 @@ export class Vr {
 		if ( this.panel ) {
 			this.panel.dispose();
 			this.tag.dispose();
+			this.dark.geometry.dispose();
+			this.dark.material.dispose();
 		}
 		if ( this.button ) {
 			this.button.remove();

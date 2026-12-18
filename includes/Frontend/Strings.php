@@ -169,6 +169,8 @@ final class Strings {
 			'adding'               => __( 'Adding…', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			/* translators: 1: quantity, 2: product name */
 			'added'                => __( 'Added %1$d × %2$s to your trolley.', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			/* translators: 1: quantity just added, 2: product name, 3: how many of it the trolley holds now */
+			'addedMore'            => __( 'Added %1$d × %2$s. You now have %3$d in your trolley.', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			'notAdded'             => __( 'The connection dropped and the item was not added. Please try again.', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			'uncertain'            => __( 'We could not confirm whether the item was added. Please check your trolley before trying again.', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			'checkTrolley'         => __( 'Check my trolley', 'aisleza-3d-virtual-store-for-woocommerce' ),
@@ -231,6 +233,8 @@ final class Strings {
 			'quantityOf'           => __( 'Quantity of %s', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			/* translators: %d: quantity */
 			'qtyFixed'             => __( 'Qty %d', 'aisleza-3d-virtual-store-for-woocommerce' ),
+			/* translators: %s: price of one unit, like "$55.00" */
+			'eachPrice'            => __( '%s each', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			/* translators: 1: product name, 2: new quantity */
 			'qtyUpdated'           => __( '%1$s: quantity is now %2$d.', 'aisleza-3d-virtual-store-for-woocommerce' ),
 			/* translators: %s: product name */

@@ -998,6 +998,15 @@ body.aisleza-fullwindow {
 	border-radius: 10px;
 }
 
+/* A price label with one more line (showPlaces) gets the room for it. */
+.aisleza-shelf.has-places {
+	--aisleza-row: 272px;
+}
+
+.aisleza:not(.aisleza--list) .aisleza-shelf.has-places .aisleza-item {
+	padding-top: 72px;
+}
+
 .aisleza-product__display {
 	position: relative;
 	display: flex;
@@ -1061,6 +1070,14 @@ body.aisleza-fullwindow {
 	-webkit-line-clamp: 1;
 	-webkit-box-orient: vertical;
 	font-weight: 600;
+}
+
+.aisleza-tag__place {
+	overflow: hidden;
+	font-size: 12px;
+	font-weight: 500;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 
 .aisleza-tag__price {
@@ -1801,7 +1818,8 @@ body.aisleza-fullwindow {
 	font-weight: 700;
 }
 
-.aisleza-line__variation {
+.aisleza-line__variation,
+.aisleza-line__each {
 	color: var(--aisleza-muted);
 	font-size: 14px;
 }
@@ -2453,9 +2471,14 @@ body.aisleza-fullwindow {
 		height: 40px;
 	}
 
-	/* No hover on touch screens: the names stay as accessible names only. */
+	/* No hover on touch screens: the names stay as accessible names only (display: none would take those away too). */
 	.aisleza .aisleza-rail__label {
-		display: none;
+		inset-inline-start: 0;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
 	}
 
 	.aisleza-room__wall,
@@ -2467,8 +2490,11 @@ body.aisleza-fullwindow {
 		height: 40px;
 	}
 
-	.aisleza-stage {
+	/* Beside the tool buttons, not under them. */
+	.aisleza-stage,
+	.aisleza--list .aisleza-stage {
 		padding: 0 10px 28px;
+		padding-inline-start: 64px;
 	}
 
 	.aisleza-sign {
@@ -2487,6 +2513,10 @@ body.aisleza-fullwindow {
 
 	.aisleza-item {
 		padding: 50px 5px 22px;
+	}
+
+	.aisleza-shelf.has-places {
+		--aisleza-row: 256px;
 	}
 
 	.aisleza-tag {
@@ -2569,6 +2599,7 @@ body.aisleza-fullwindow {
 	.aisleza-summary {
 		position: sticky;
 		bottom: 0;
+		z-index: 9; /* Over the tools, which scroll with the store. */
 	}
 
 	.aisleza-entrance {

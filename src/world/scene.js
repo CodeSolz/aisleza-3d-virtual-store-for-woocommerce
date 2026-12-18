@@ -55,6 +55,7 @@ import {
 	toTexture,
 	woodCanvas
 } from './textures.js';
+import { shapeOf } from './building.js';
 
 export const SHELF = {
 	pitch: 3.8, // Gondola centre to gondola centre.
@@ -74,8 +75,12 @@ const CEIL = 3.72; // Ceiling (the dark void above the slats).
 const SLATS = 3.5; // Underside of the oak slat ceiling.
 const LIVING_M = 4.8; // Metres of wall one living-wall texture repeat covers (2:1 canvas, 2.4 m tall).
 
-/** Store dimensions for n aisles whose largest section has maxCount products. */
-export function layout( n, maxCount ) {
+/**
+ * Store dimensions for n aisles whose largest section has maxCount products. shape (optional, building.js):
+ * a side room for an add-on's structure behind the left wall, and a front wall without the street doors.
+ */
+export function layout( n, maxCount, shape ) {
+	const { side, entrance } = shapeOf( shape, SHELF.front );
 	const perBay = SHELF.slots * SHELF.levels.length * 2; // Both faces.
 	const bays = Math.max( 3, Math.min( 8, Math.ceil( ( Math.max( 1, maxCount ) * 3 ) / perBay ) ) );
 	const length = bays * SHELF.bay;
@@ -94,6 +99,9 @@ export function layout( n, maxCount ) {
 		dCross: d1 - 2.1,
 		dBackCross: d2 + 1.4,
 		xMin: -4,
+		xLeft: -4 - ( side ? side.depth : 0 ), // As far left as a shopper can get.
+		side, // { depth, from, to }: the side room and its opening in the left wall (depths), or null.
+		entrance, // Whether the front wall has the street doors.
 		xMax: lastGondola + 8,
 		dBack: d2 + 3.4,
 		gondolaX: ( k ) => k * SHELF.pitch,
@@ -106,8 +114,23 @@ export function layout( n, maxCount ) {
 	};
 }
 
-/** Every material of the building, in the skin's colours (built once per store). */
-function materials( S ) {
+/** The heaviest pictures, drawn one at a time with a pause after each (see buildSteps). */
+function* drawAhead( S, drawn ) {
+	drawn.living = livingWallCanvas( S );
+	yield;
+	drawn.leaf = plantCanvas( S, false );
+	yield;
+	drawn.olive = plantCanvas( S, true );
+	yield;
+	drawn.floor = floorPicture( S );
+	yield;
+}
+
+/**
+ * Every material of the building, in the skin's colours (built once per store). drawn: the pictures
+ * made ahead by drawAhead.
+ */
+function materials( S, drawn ) {
 	const P = S.palette;
 	return {
 		oak: new MeshStandardMaterial( { map: toTexture( woodCanvas( S ) ), roughness: 0.55 } ),
@@ -122,9 +145,9 @@ function materials( S ) {
 		stone: new MeshStandardMaterial( { color: P.stone, roughness: 0.92 } ),
 		soil: new MeshStandardMaterial( { color: P.soil, roughness: 1 } ),
 		bark: new MeshStandardMaterial( { color: P.bark, roughness: 0.9 } ),
-		leaf: new MeshStandardMaterial( { map: toTexture( plantCanvas( S, false ) ), alphaTest: 0.5, side: DoubleSide, roughness: 0.8 } ),
-		olive: new MeshStandardMaterial( { map: toTexture( plantCanvas( S, true ) ), alphaTest: 0.45, side: DoubleSide, roughness: 0.85 } ),
-		living: new MeshStandardMaterial( { map: toTexture( livingWallCanvas( S ), [ 1, 1 ] ), roughness: 0.9 } ),
+		leaf: new MeshStandardMaterial( { map: toTexture( drawn.leaf ), alphaTest: 0.5, side: DoubleSide, roughness: 0.8 } ),
+		olive: new MeshStandardMaterial( { map: toTexture( drawn.olive ), alphaTest: 0.45, side: DoubleSide, roughness: 0.85 } ),
+		living: new MeshStandardMaterial( { map: toTexture( drawn.living, [ 1, 1 ] ), roughness: 0.9 } ),
 		shadow: new MeshBasicMaterial( { map: toTexture( shadowCanvas( S ) ), transparent: true, depthWrite: false } ),
 		glass: new MeshStandardMaterial( { color: P.glass, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.1 } ),
 		outside: new MeshBasicMaterial( { map: toTexture( outsideCanvas( S ) ), toneMapped: false } ),
@@ -135,7 +158,7 @@ function materials( S ) {
 }
 
 /** Collects static geometry per material and merges it into one mesh each. */
-class Batch {
+export class Batch {
 	constructor() {
 		this.parts = new Map();
 	}
@@ -280,17 +303,20 @@ const WALLS = [ 'back', 'front', 'left', 'right' ];
 /**
  * The walls asked for (all four by default) as runs { wall, alongX, fixed, from, to, inward }:
  * a wall runs along x at a fixed z, or along depth at a fixed x; `inward` is the unit step into
- * the room. The entrance wall comes in two runs, leaving the door opening clear.
+ * the room. The entrance wall comes in two runs, leaving the door opening clear (one run in a store
+ * without doors), and so does the left wall of a store with a side room.
  */
 function wallRuns( L, walls ) {
 	const want = Array.isArray( walls ) ? walls : WALLS;
 	const doorX = L.start.x;
+	const stretch = ( wall, alongX, fixed, inward ) => ( [ from, to ] ) => ( { wall, alongX, fixed, from, to, inward } );
+	const front = L.entrance ? [ [ L.xMin, doorX - 2.13 ], [ doorX + 2.13, L.xMax ] ] : [ [ L.xMin, L.xMax ] ];
+	const left = L.side ? [ [ 0, L.side.from ], [ L.side.to, L.dBack ] ] : [ [ 0, L.dBack ] ];
 	return [
-		{ wall: 'back', alongX: true, fixed: -L.dBack, from: L.xMin, to: L.xMax, inward: 1 },
-		{ wall: 'front', alongX: true, fixed: 0, from: L.xMin, to: doorX - 2.13, inward: -1 },
-		{ wall: 'front', alongX: true, fixed: 0, from: doorX + 2.13, to: L.xMax, inward: -1 },
-		{ wall: 'left', alongX: false, fixed: L.xMin, from: 0, to: L.dBack, inward: 1 },
-		{ wall: 'right', alongX: false, fixed: L.xMax, from: 0, to: L.dBack, inward: -1 }
+		stretch( 'back', true, -L.dBack, 1 )( [ L.xMin, L.xMax ] ),
+		...front.map( stretch( 'front', true, 0, -1 ) ),
+		...left.map( stretch( 'left', false, L.xMin, 1 ) ),
+		stretch( 'right', false, L.xMax, -1 )( [ 0, L.dBack ] )
 	].filter( ( r ) => want.includes( r.wall ) );
 }
 
@@ -525,6 +551,38 @@ function shelvingOak( { batch, M, L, S, group, opts, accent } ) {
 	}
 }
 
+const HEAD = 2.7; // Height of the side room's opening, as the street doors.
+
+/** The side room's opening: a wood frame with a line of light under its head, plaster above. */
+function sideOpening( batch, M, L ) {
+	const { from, to } = L.side;
+	const w = to - from;
+	const zMid = -( from + to ) / 2;
+	batch.box( M.plaster, 0.04, SLATS - HEAD, w, L.xMin + 0.02, ( SLATS + HEAD ) / 2, zMid );
+	batch.box( M.oak, 0.24, 0.12, w + 0.24, L.xMin, HEAD + 0.06, zMid );
+	[ from - 0.06, to + 0.06 ].forEach( ( d ) => batch.box( M.oak, 0.24, HEAD, 0.12, L.xMin, HEAD / 2, -d ) );
+	batch.box( M.led, 0.03, 0.012, w - 0.1, L.xMin, HEAD - 0.008, zMid );
+}
+
+/** The side room when no add-on furnishes it: slatted sides, a living wall at the end, a lit ceiling. */
+function sideRoom( batch, M, L, S, mobile, layFloor ) {
+	const { depth, from, to } = L.side;
+	const mid = ( from + to ) / 2;
+	const x0 = L.xLeft;
+	const cx = x0 + depth / 2;
+	layFloor( x0, L.xMin, from, to );
+	[ [ -from, -1 ], [ -to, 1 ] ].forEach( ( [ z, inward ] ) => {
+		slatWall( batch, M, true, z, x0, L.xMin, inward, () => mobile );
+		if ( mobile ) {
+			slatPlane( batch, slatPictureMaterial( M, S ), true, z, x0, L.xMin, inward, 0.11 );
+		}
+	} );
+	batch.add( M.gap, place( new PlaneGeometry( to - from, SLATS ), x0 + 0.005, SLATS / 2, -mid, Math.PI / 2 ) );
+	livingPanel( batch, M, false, x0, mid, to - from - 0.6, 1 );
+	batch.add( M.plaster, place( new PlaneGeometry( depth, to - from ), cx, SLATS - 0.01, -mid, 0, Math.PI / 2 ) );
+	[ from + 0.2, to - 0.2 ].forEach( ( d ) => batch.box( M.led, depth - 0.4, 0.02, 0.04, cx, SLATS - 0.02, -d ) );
+}
+
 registerStyle( 'ceiling', BUILT_IN.ceiling, ceilingSlats );
 registerStyle( 'walls', BUILT_IN.walls, wallsSlats );
 registerStyle( 'feature', BUILT_IN.feature, featureLiving );
@@ -639,17 +697,33 @@ function floorPicture( S ) {
 }
 
 /**
- * Build the static store. Returns { group, obstacles, floor, counters }.
+ * Build the static store in one go. Returns { group, obstacles, floor, counters, … }.
  * obstacles are world-space AABBs { minX, maxX, minZ, maxZ } for collision.
  */
 export function buildStore( L, opts ) {
+	const steps = buildSteps( L, opts );
+	let step = steps.next();
+	while ( ! step.done ) {
+		step = steps.next();
+	}
+	return step.value;
+}
+
+/**
+ * The same, with a pause (yield) after each part: World.replace() builds one part a frame, so the
+ * page never freezes while a new store is made. The last step's value is the built store.
+ */
+export function* buildSteps( L, opts ) {
 	const g = new Group();
 	const obstacles = [];
 	const batch = new Batch();
 	// Lite mode: no trailing plants or plants on the gondolas (leaf cards are drawn through their
 	// transparent parts, which weak graphics chips feel most); the trees and the rest stay.
 	const S = opts.lite ? Object.assign( {}, opts.skin, { decor: Object.assign( {}, opts.skin.decor, { hangingPlants: false, gondolaPlants: false } ) } ) : opts.skin;
-	const M = materials( S );
+	const drawn = {};
+	yield* drawAhead( S, drawn );
+	const M = materials( S, drawn );
+	yield;
 	const accent = opts.accent;
 	const width = L.xMax - L.xMin;
 	const cx = ( L.xMin + L.xMax ) / 2;
@@ -658,12 +732,26 @@ export function buildStore( L, opts ) {
 
 	/* Floor: stone tiles (two per texture repeat). */
 	const tile = S.floor.tile * 2;
-	const floorTex = toTexture( floorPicture( S ), [ width / tile, depth / tile ] );
+	const floorTex = toTexture( drawn.floor, [ width / tile, depth / tile ] );
 	const floor = new Mesh( new PlaneGeometry( width, depth ), new MeshStandardMaterial( { map: floorTex, roughness: S.floor.roughness, metalness: 0 } ) );
 	floor.rotation.x = -Math.PI / 2;
 	floor.position.set( cx, 0, -depth / 2 );
 	floor.userData.floor = true;
 	g.add( floor );
+	// The same floor carried on from xa to xb and depth da to db, its tiles in line with the store's.
+	const layFloor = ( group ) => ( xa, xb, da, db ) => {
+		const geo = new PlaneGeometry( xb - xa, db - da );
+		const uv = geo.attributes.uv;
+		for ( let i = 0; i < uv.count; i++ ) {
+			uv.setXY( i, ( xa + uv.getX( i ) * ( xb - xa ) - L.xMin ) / width, ( da + uv.getY( i ) * ( db - da ) ) / depth );
+		}
+		const more = new Mesh( geo, floor.material );
+		more.rotation.x = -Math.PI / 2;
+		more.position.set( ( xa + xb ) / 2, 0, -( da + db ) / 2 );
+		more.userData.floor = true;
+		group.add( more );
+		return more;
+	};
 
 	/*
 	 * The four style parts (D14). The feature runs first: it reports the stretches of wall it
@@ -672,9 +760,13 @@ export function buildStore( L, opts ) {
 	const zones = [];
 	const ctx = { batch, M, L, S, group: g, opts, accent, helpers: HELPERS };
 	runStyle( 'feature', ctx, obstacles, zones );
+	yield;
 	buildWalls( ctx, obstacles, zones );
+	yield;
 	runStyle( 'ceiling', ctx, obstacles, zones );
+	yield;
 	runStyle( 'shelving', ctx, obstacles, zones );
+	yield;
 
 	const doorX = L.start.x;
 
@@ -690,14 +782,36 @@ export function buildStore( L, opts ) {
 	}
 
 	/* Entrance: black-framed glass doors with the street beyond, the store name above. */
-	batch.add( M.outside, place( new PlaneGeometry( 4.2, 3.0 ), doorX, 1.5, 0.3, Math.PI ) );
-	[ -1.05, 0, 1.05 ].forEach( ( off ) => batch.box( M.black, 0.06, 2.7, 0.08, doorX + off * 2, 1.35, -0.04 ) );
-	batch.box( M.black, 4.26, 0.08, 0.08, doorX, 2.7, -0.04 );
-	batch.box( M.black, 4.26, 0.05, 0.08, doorX, 0.025, -0.04 );
-	[ -1.05, 1.05 ].forEach( ( off ) => batch.box( M.glass, 2.04, 2.6, 0.02, doorX + off, 1.35, -0.04 ) );
-	batch.box( M.plaster, 4.4, SLATS - 2.74, 0.04, doorX, ( SLATS + 2.74 ) / 2, -0.02 );
-	const doorSign = texturedPlane( 3.6, 0.56, plaqueCanvas( S, opts.storeName, 1280, 200 ), doorX, 3.08, -0.05, Math.PI );
+	if ( L.entrance ) {
+		batch.add( M.outside, place( new PlaneGeometry( 4.2, 3.0 ), doorX, 1.5, 0.3, Math.PI ) );
+		[ -1.05, 0, 1.05 ].forEach( ( off ) => batch.box( M.black, 0.06, 2.7, 0.08, doorX + off * 2, 1.35, -0.04 ) );
+		batch.box( M.black, 4.26, 0.08, 0.08, doorX, 2.7, -0.04 );
+		batch.box( M.black, 4.26, 0.05, 0.08, doorX, 0.025, -0.04 );
+		[ -1.05, 1.05 ].forEach( ( off ) => batch.box( M.glass, 2.04, 2.6, 0.02, doorX + off, 1.35, -0.04 ) );
+		batch.box( M.plaster, 4.4, SLATS - 2.74, 0.04, doorX, ( SLATS + 2.74 ) / 2, -0.02 );
+	} else {
+		// No doors: the wall runs on, and the name hangs on it clear of slats and panelling.
+		batch.box( M.black, 3.7, 0.66, 0.13, doorX, 3.08, -0.065 );
+	}
+	const doorSign = texturedPlane( 3.6, 0.56, plaqueCanvas( S, opts.storeName, 1280, 200 ), doorX, 3.08, L.entrance ? -0.05 : -0.135, Math.PI );
 	g.add( doorSign );
+	if ( L.side ) {
+		sideOpening( batch, M, L );
+		// The wall either side of it, unseen: a click there isn't one on the side room's floor behind.
+		[ [ 0, L.side.from ], [ L.side.to, depth ] ].forEach( ( [ a, b ] ) => {
+			const wall = new Mesh( new PlaneGeometry( b - a, SLATS ), M.gap );
+			wall.position.set( L.xMin, SLATS / 2, -( a + b ) / 2 );
+			wall.rotation.y = Math.PI / 2;
+			wall.visible = false;
+			wall.userData.pickStop = true;
+			g.add( wall );
+		} );
+		// Behind the left wall everything is solid but the side room itself.
+		obstacles.push(
+			{ minX: L.xLeft - 1, maxX: L.xMin, minZ: -L.side.from, maxZ: 0 },
+			{ minX: L.xLeft - 1, maxX: L.xMin, minZ: -depth, maxZ: -L.side.to }
+		);
+	}
 	obstacles.push( { minX: L.xMin - 1, maxX: L.xMax + 1, minZ: -0.5, maxZ: 1 } ); // Front wall line.
 
 	/* Gondolas: the footprint, shadow and collision are the engine's; the dressing is the style's. */
@@ -723,7 +837,8 @@ export function buildStore( L, opts ) {
 	const ends = new Set();
 	const displays = [];
 	const clickables = [];
-	fixtures().forEach( ( { name, builder } ) => {
+	let furnished = false; // Whether a fixture built the side room.
+	for ( const { name, builder } of fixtures() ) {
 		const claimed = [];
 		const claimEnd = ( gondola, end ) => {
 			const key = gondola + end;
@@ -736,8 +851,9 @@ export function buildStore( L, opts ) {
 		};
 		const local = { batch: new Batch(), group: new Group() };
 		try {
-			const out = builder( Object.assign( {}, ctx, local, { zones: zones.slice(), config: opts.config || {}, claimEnd, store: opts.store || null } ) ) || {};
+			const out = builder( Object.assign( {}, ctx, local, { zones: zones.slice(), config: opts.config || {}, layFloor: layFloor( local.group ), claimEnd, store: opts.store || null } ) ) || {};
 			absorbParts( ctx, Object.assign( local, { out } ), obstacles, zones );
+			furnished = furnished || true === out.side;
 			( Array.isArray( out.displays ) ? out.displays : [] ).forEach( ( d ) => {
 				const display = displayOf( name, d );
 				if ( display && ! displays.some( ( x ) => x.key === display.key ) ) {
@@ -762,7 +878,12 @@ export function buildStore( L, opts ) {
 			claimed.forEach( ( key ) => ends.delete( key ) );
 			console.warn( 'Aisleza: the "' + name + '" fixture failed and was left out.', error ); // eslint-disable-line no-console
 		}
-	} );
+		yield;
+	}
+
+	if ( L.side && ! furnished ) {
+		sideRoom( batch, M, L, S, !! opts.mobile, layFloor( g ) );
+	}
 
 	/* Hanging aisle signs over each aisle entrance (and its back end), readable both ways. An aisle
 	   with a logo (a seller's stall) gets it on its signs once the picture loads (main.js). */
@@ -811,6 +932,7 @@ export function buildStore( L, opts ) {
 	g.add( texturedPlane( 2.6, 0.5, lamp, L.laneX, 2.6, -L.counterD[ 0 ] + 0.573, Math.PI ) );
 	[ -1, 1 ].forEach( ( o ) => batch.box( M.black, 0.012, SLATS - 2.85, 0.012, L.laneX + o, ( SLATS + 2.85 ) / 2, -L.counterD[ 0 ] + 0.59 ) );
 
+	yield;
 	batch.flush( g );
 	return { group: g, obstacles, floor, counters, doorSign, aisleSigns, displays, clickables };
 }
